@@ -4,18 +4,20 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 )
 
 func main() {
 	var server http.Server
 	var port int
 	var err error
-
 	// Your code goes here.
 
 	// The following code should go last and remain unchanged.
@@ -32,6 +34,11 @@ func main() {
 	}()
 
 	// Start server
+
+	port = 8080
+	server.Handler = httpHandlers.MakeOwlDBMux()
+	server.Addr = fmt.Sprintf("localhost:%d", port)
+
 	slog.Info("Listening", "port", port)
 	err = server.ListenAndServe()
 	if err != nil && err != http.ErrServerClosed {
