@@ -2,9 +2,11 @@ package httpHandlers
 
 import (
 	"net/http"
-
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 )
+
+type PathParser interface {
+	ParsePath(pathname string) ([]string, error)
+}
 
 func options(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
@@ -95,7 +97,8 @@ func (d database) handleDocument(w http.ResponseWriter, r *http.Request, path []
 }
 
 type owlDBMux struct {
-	d database
+	parser PathParser
+	d      database
 }
 
 func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +107,7 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		options(w, r)
 		return
 	}
-	path, err := pathparsing.ParsePath(r.URL.Path)
+	path, err := o.parser.ParsePath(r.URL.Path)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -145,7 +148,7 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func MakeOwlDBMux() (oMux http.Handler) {
-	oMux = &owlDBMux{database{}}
+func MakeOwlDBMux(parser PathParser) (oMux http.Handler) {
+	oMux = &owlDBMux{parser, database{}}
 	return
 }

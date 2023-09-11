@@ -12,7 +12,14 @@ import (
 	"syscall"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 )
+
+type PathParserFunc func(pathname string) ([]string, error)
+
+func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
+	return p(pathname)
+}
 
 func main() {
 	var server http.Server
@@ -36,7 +43,7 @@ func main() {
 	// Start server
 
 	port = 3318
-	server.Handler = httpHandlers.MakeOwlDBMux()
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	slog.Info("Listening", "port", port)

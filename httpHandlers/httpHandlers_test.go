@@ -8,10 +8,17 @@ import (
 	"log/slog"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 )
 
+type PathParserFunc func(pathname string) ([]string, error)
+
+func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
+	return p(pathname)
+}
+
 func serve(port int) (server http.Server) {
-	server.Handler = httpHandlers.MakeOwlDBMux()
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
