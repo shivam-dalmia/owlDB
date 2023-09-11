@@ -35,7 +35,7 @@ func main() {
 
 	// Start server
 
-	port = 8080
+	port = 3318
 	server.Handler = httpHandlers.MakeOwlDBMux()
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
