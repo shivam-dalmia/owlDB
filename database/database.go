@@ -9,11 +9,18 @@ type database struct {
 }
 
 type document struct {
-	metadata    map[string]string
+	metadata    metadata
 	contents    []byte
 	collections map[string]collection
 }
 
 type collection struct {
 	documents map[string]document
+}
+
+type metadata struct {
+	createdBy      string
+	createdAt      string
+	lastModifiedBy string
+	lastModifiedAt string
 }
