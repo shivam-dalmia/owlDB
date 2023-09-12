@@ -6,19 +6,28 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/database"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 )
+
+type Path []string
+
+func (p Path) GetPath() []string {
+	return p
+}
 
 type PathParser interface {
 	ParsePath(pathname string) ([]string, error)
 }
 
-func options(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	w.WriteHeader(http.StatusOK)
+type owlDBMux struct {
+	parser PathParser
+	d      systemAccessor.SystemAccessor
+}
+
+func MakeOwlDBMux(parser PathParser, sa systemAccessor.SystemAccessor) (oMux http.Handler) {
+	oMux = &owlDBMux{parser, sa}
+	return
 }
 
 func (o owlDBMux) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
@@ -33,12 +42,6 @@ func (o owlDBMux) handleAuth(w http.ResponseWriter, r *http.Request, path []stri
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
-}
-
-type Path []string
-
-func (p Path) GetPath() []string {
-	return p
 }
 
 func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Path) {
@@ -74,21 +77,20 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 	switch r.Method {
 	case http.MethodGet:
 		o.d.DoGetDatabaseCommand <- path
-		var docs []database.Idocument
-		adocs := <-o.d.Status
-		docs = adocs.([]database.Idocument)
+		var docs []document.Idocument = make([]document.Idocument, 0)
+		docs = (<-o.d.Status).([]document.Idocument)
 
 		rets := make([]struct {
 			Path string
 			Doc  string
-			Meta database.Metadata
+			Meta document.Metadata
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
 				Path string
 				Doc  string
-				Meta database.Metadata
+				Meta document.Metadata
 			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
 		}
 
@@ -148,7 +150,7 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 	switch r.Method {
 	case http.MethodGet:
 		o.d.DoGetDocumentCommand <- path
-		var doc database.Idocument
+		var doc document.Idocument
 		err := <-o.d.Errchan
 		if err != nil {
 			slog.Error(err.Error())
@@ -157,12 +159,12 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 			break
 		}
 		adoc := <-o.d.Status
-		doc = adoc.(database.Idocument)
+		doc = adoc.(document.Idocument)
 
 		ret, err := json.Marshal(struct {
 			Path string `json:"path"`
 			Doc  string `json:"doc"`
-			Meta database.Metadata
+			Meta document.Metadata
 		}{doc.GetRelativePath(), string(doc.GetContents()), doc.GetMeta()})
 
 		if err != nil {
@@ -207,13 +209,8 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 	}
 }
 
-type owlDBMux struct {
-	parser PathParser
-	d      database.SystemAccessor
-}
-
 func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// slog.Info("Handle", "Host", r.Host, "URL", r.URL, "Meth", r.Method, "Headers", r.Header)
+	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL, "Method", r.Method)
 	if r.Method == http.MethodOptions {
 		options(w, r)
 		return
@@ -259,7 +256,10 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func MakeOwlDBMux(parser PathParser) (oMux http.Handler) {
-	oMux = &owlDBMux{parser, database.NewSystemAccessor(&database.System{})}
-	return
+func options(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.WriteHeader(http.StatusOK)
 }

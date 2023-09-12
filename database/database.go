@@ -5,6 +5,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	Idocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 )
 
 type System struct {
@@ -28,7 +31,7 @@ type database struct {
 }
 
 func newDocument(path string, contents []byte, user string) document {
-	return document{metadata: Metadata{
+	return document{metadata: Idocument.Metadata{
 		CreatedBy:      user,
 		CreatedAt:      time.Now().UnixMilli(),
 		LastModifiedBy: user,
@@ -57,21 +60,9 @@ func (d *database) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-type Metadata struct {
-	CreatedBy      string `json:"createdBy"`
-	CreatedAt      int64  `json:"createdAt"`
-	LastModifiedBy string `json:"lastModifiedBy"`
-	LastModifiedAt int64  `json:"lastModifiedAt"`
-}
-
-type Idocument interface {
-	GetRelativePath() string
-	GetContents() []byte
-	GetMeta() Metadata
-}
 type document struct {
 	relativePath string
-	metadata     Metadata
+	metadata     Idocument.Metadata
 	contents     []byte
 	collections  sync.Map /*[string]*collection*/
 }
@@ -88,7 +79,7 @@ func (d *document) GetRelativePath() string {
 func (d *document) GetContents() []byte {
 	return d.contents
 }
-func (d *document) GetMeta() Metadata {
+func (d *document) GetMeta() Idocument.Metadata {
 	return d.metadata
 }
 
@@ -121,38 +112,13 @@ func (c *collection) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-type Action int
-
-type GetPather interface {
-	GetPath() []string
-}
-
-type CreateDatabaseCommand GetPather
-type GetDatabaseCommand GetPather
-type GetDocumentCommand GetPather
-type PutDocumentCommand interface {
-	GetPath() []string
-	GetContents() []byte
-	GetUser() string
-}
-
-type SystemAccessor struct {
-	s                       *System
-	Status                  chan any
-	Errchan                 chan error
-	DoCreateDatabaseCommand chan CreateDatabaseCommand
-	DoGetDatabaseCommand    chan GetDatabaseCommand
-	DoPutDocumentCommand    chan PutDocumentCommand
-	DoGetDocumentCommand    chan GetDocumentCommand
-}
-
-func NewSystemAccessor(s *System) SystemAccessor {
+func NewSystemAccessor(s *System) systemAccessor.SystemAccessor {
 	status := make(chan any)
 	errchan := make(chan error)
-	doCreateDatabaseCommand := make(chan CreateDatabaseCommand)
-	doGetDatabaseCommand := make(chan GetDatabaseCommand)
-	doPutDocumentCommand := make(chan PutDocumentCommand)
-	doGetDocumentCommand := make(chan GetDocumentCommand)
+	doCreateDatabaseCommand := make(chan systemAccessor.CreateDatabaseCommand)
+	doGetDatabaseCommand := make(chan systemAccessor.GetDatabaseCommand)
+	doPutDocumentCommand := make(chan systemAccessor.PutDocumentCommand)
+	doGetDocumentCommand := make(chan systemAccessor.GetDocumentCommand)
 	go func() {
 		for {
 			select {
@@ -166,7 +132,7 @@ func NewSystemAccessor(s *System) SystemAccessor {
 					status <- "Database does not exist"
 					return
 				}
-				docs := make([]Idocument, 0)
+				docs := make([]Idocument.Idocument, 0)
 				d.documents.Range(func(key any, value any) bool {
 					v := value.(*document)
 					docs = append(docs, &document{v.GetRelativePath(), v.GetMeta(), v.GetContents(), sync.Map{}})
@@ -210,5 +176,5 @@ func NewSystemAccessor(s *System) SystemAccessor {
 		}
 	}()
 
-	return SystemAccessor{s, status, errchan, doCreateDatabaseCommand, doGetDatabaseCommand, doPutDocumentCommand, doGetDocumentCommand}
+	return systemAccessor.SystemAccessor{Status: status, Errchan: errchan, DoCreateDatabaseCommand: doCreateDatabaseCommand, DoGetDatabaseCommand: doGetDatabaseCommand, DoPutDocumentCommand: doPutDocumentCommand, DoGetDocumentCommand: doGetDocumentCommand}
 }
