@@ -1,7 +1,12 @@
 package httpHandlers
 
 import (
+	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
+
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/database"
 )
 
 type PathParser interface {
@@ -16,9 +21,7 @@ func options(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-type database struct{}
-
-func (d database) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
+func (o owlDBMux) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -32,11 +35,87 @@ func (d database) handleAuth(w http.ResponseWriter, r *http.Request, path []stri
 	}
 }
 
-func (d database) handleDatabase(w http.ResponseWriter, r *http.Request, path []string) {
+type Path []string
+
+func (p Path) GetPath() []string {
+	return p
+}
+
+func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	switch r.Method {
+	case http.MethodPut:
+		o.d.DoCreateDatabaseCommand <- path
+		<-o.d.Status
+		ret, err := json.Marshal(struct {
+			Uri string `json:"uri"`
+		}{Uri: r.URL.Path})
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		w.Header().Add("Location", r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+		w.Write(ret)
+	case http.MethodDelete:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	switch r.Method {
+	case http.MethodGet:
+		o.d.DoGetDatabaseCommand <- path
+		var docs []database.Idocument
+		adocs := <-o.d.Status
+		docs = adocs.([]database.Idocument)
+
+		rets := make([]struct {
+			Path string
+			Doc  string
+			Meta database.Metadata
+		}, 0)
+
+		for _, d := range docs {
+			rets = append(rets, struct {
+				Path string
+				Doc  string
+				Meta database.Metadata
+			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
+		}
+
+		ret, err := json.Marshal(rets)
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write(ret)
+	case http.MethodPost:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (o owlDBMux) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path []string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	switch r.Method {
+	case http.MethodGet:
+		w.WriteHeader(http.StatusOK)
+	case http.MethodPost:
+		w.WriteHeader(http.StatusOK)
 	case http.MethodPut:
 		w.WriteHeader(http.StatusOK)
 	case http.MethodDelete:
@@ -46,47 +125,79 @@ func (d database) handleDatabase(w http.ResponseWriter, r *http.Request, path []
 	}
 }
 
-func (d database) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path []string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-
-	switch r.Method {
-	case http.MethodGet:
-		w.WriteHeader(http.StatusOK)
-	case http.MethodPost:
-		w.WriteHeader(http.StatusOK)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
+type putDoc struct {
+	path     []string
+	contents []byte
+	user     string
 }
 
-func (d database) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path []string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-
-	switch r.Method {
-	case http.MethodGet:
-		w.WriteHeader(http.StatusOK)
-	case http.MethodPost:
-		w.WriteHeader(http.StatusOK)
-	case http.MethodPut:
-		w.WriteHeader(http.StatusOK)
-	case http.MethodDelete:
-		w.WriteHeader(http.StatusOK)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
+func (d putDoc) GetPath() []string {
+	return d.path
+}
+func (d putDoc) GetContents() []byte {
+	return d.contents
+}
+func (d putDoc) GetUser() string {
+	return d.user
 }
 
-func (d database) handleDocument(w http.ResponseWriter, r *http.Request, path []string) {
+func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	switch r.Method {
 	case http.MethodGet:
+		o.d.DoGetDocumentCommand <- path
+		var doc database.Idocument
+		err := <-o.d.Errchan
+		if err != nil {
+			slog.Error(err.Error())
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(err.Error()))
+			break
+		}
+		adoc := <-o.d.Status
+		doc = adoc.(database.Idocument)
+
+		ret, err := json.Marshal(struct {
+			Path string `json:"path"`
+			Doc  string `json:"doc"`
+			Meta database.Metadata
+		}{doc.GetRelativePath(), string(doc.GetContents()), doc.GetMeta()})
+
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(err.Error()))
+			break
+		}
 		w.WriteHeader(http.StatusOK)
+		w.Write(ret)
 	case http.MethodPut:
-		w.WriteHeader(http.StatusOK)
+		body, _ := io.ReadAll(r.Body)
+		o.d.DoPutDocumentCommand <- putDoc{path: path, contents: body, user: "test user"}
+		err := <-o.d.Errchan
+		if err != nil {
+			slog.Error(err.Error())
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(err.Error()))
+			break
+		}
+		replaced := (<-o.d.Status).(bool)
+		ret, err := json.Marshal(struct {
+			Uri string `json:"uri"`
+		}{Uri: r.URL.Path})
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		if replaced {
+			w.WriteHeader(http.StatusOK)
+		} else {
+			w.WriteHeader(http.StatusCreated)
+		}
+		w.Write(ret)
 	case http.MethodDelete:
 		w.WriteHeader(http.StatusOK)
 	case http.MethodPatch:
@@ -98,7 +209,7 @@ func (d database) handleDocument(w http.ResponseWriter, r *http.Request, path []
 
 type owlDBMux struct {
 	parser PathParser
-	d      database
+	d      database.SystemAccessor
 }
 
 func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +226,7 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	l := len(path)
 	if path[0] == "auth" && l == 1 { // auth request
-		o.d.handleAuth(w, r, path)
+		o.handleAuth(w, r, path)
 		return
 	}
 	if path[0] != "v1" { //any other type of request must be versioned
@@ -124,7 +235,7 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if l == 2 { // if there is just one thing after the v1 its a database
-		o.d.handleDatabase(w, r, path)
+		o.handleDatabase(w, r, path)
 		return
 	}
 
@@ -134,21 +245,21 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if l == 3 && path[2] == "" { // this form is a database with a slash
-		o.d.handleDatabaseSlash(w, r, path)
+		o.handleDatabaseSlash(w, r, path)
 		return
 	}
 
 	if path[l-1] == "" { // this form is a collection with a slash
-		o.d.handleCollectionSlash(w, r, path)
+		o.handleCollectionSlash(w, r, path)
 		return
 	}
 
 	// anything else is a document (documents don't end with "/" collections do)
-	o.d.handleDocument(w, r, path)
+	o.handleDocument(w, r, path)
 
 }
 
 func MakeOwlDBMux(parser PathParser) (oMux http.Handler) {
-	oMux = &owlDBMux{parser, database{}}
+	oMux = &owlDBMux{parser, database.NewSystemAccessor(&database.System{})}
 	return
 }
