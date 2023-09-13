@@ -69,3 +69,18 @@ func TestContents(t *testing.T) {
 		t.Error()
 	}
 }
+
+func TestCollectionValid(t *testing.T) {
+	system := System{}
+	system.createDatabase("bozo database")
+
+	database, _ := system.getDatabase("bozo database")
+	database.addDocument("new doc", []byte{}, "jusancruz")
+	doc, _ := database.getDocument("new doc")
+
+	doc.createCollection("collection1")
+	_, err := doc.getCollection("collection1")
+	if err != nil {
+		t.Error(err)
+	}
+}
