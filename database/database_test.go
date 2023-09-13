@@ -31,7 +31,7 @@ func TestDocumentValid(t *testing.T) {
 
 	database, _ := system.getDatabase("bozo database")
 	contents := []byte{}
-	database.addDocument("new doc", contents, "jusancruz")
+	database.addDocument(" ", "new doc", contents, "jusancruz")
 
 	_, err := database.getDocument("new doc")
 	if err != nil {
@@ -45,7 +45,7 @@ func TestDocumentInvalid(t *testing.T) {
 
 	database, _ := system.getDatabase("bozo database")
 	contents := []byte{}
-	database.addDocument("new doc", contents, "jusancruz")
+	database.addDocument(" ", "new doc", contents, "jusancruz")
 
 	_, err := database.getDocument("new")
 	if err == nil {
@@ -58,12 +58,12 @@ func TestContents(t *testing.T) {
 	system.createDatabase("bozo database")
 
 	database, _ := system.getDatabase("bozo database")
-	database.addDocument("new doc", []byte{}, "jusancruz")
+	database.addDocument(" ", "new doc", []byte{}, "jusancruz")
 	doc, _ := database.getDocument("new doc")
 
 	contents := []byte{1, 0, 1}
 	doc.setContents(contents, "jusancruz")
-	cont := doc.getContents()
+	cont := doc.GetContents()
 
 	if !(bytes.Equal(contents, cont)) {
 		t.Error()
@@ -75,7 +75,7 @@ func TestCollectionValid(t *testing.T) {
 	system.createDatabase("bozo database")
 
 	database, _ := system.getDatabase("bozo database")
-	database.addDocument("new doc", []byte{}, "jusancruz")
+	database.addDocument(" ", "new doc", []byte{}, "jusancruz")
 	doc, _ := database.getDocument("new doc")
 
 	doc.createCollection("collection1")
