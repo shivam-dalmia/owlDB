@@ -2,22 +2,31 @@ package database
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
+
+	Idocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 )
 
 type System struct {
 	databases sync.Map /*[string]*database*/
 }
 
-func (s *System) createDatabase(name string) {
+func (s *System) createDatabase(name string) error {
+	if _, ok := s.databases.Load(name); ok {
+		return fmt.Errorf("unable to create database, %s already exists", name)
+	}
 	s.databases.Store(name, &database{})
+	return nil
 }
 
 func (s *System) getDatabase(name string) (*database, error) {
 	value, ok := s.databases.Load(name)
 	if !ok {
-		return &database{}, errors.New("database not found")
+		return &database{}, errors.New("database does not exist")
 	}
 	return value.(*database), nil
 }
@@ -26,20 +35,26 @@ type database struct {
 	documents sync.Map /*[string]*document*/
 }
 
-func newDocument(contents []byte, user string) document {
-	return document{metadata: Metadata{
-		createdBy:      user,
-		createdAt:      time.Now().UnixMilli(),
-		lastModifiedBy: user,
-		lastModifiedAt: time.Now().UnixMilli(),
+func newDocument(path string, contents []byte, user string) document {
+	return document{metadata: Idocument.Metadata{
+		CreatedBy:      user,
+		CreatedAt:      time.Now().UnixMilli(),
+		LastModifiedBy: user,
+		LastModifiedAt: time.Now().UnixMilli(),
 	},
-		contents: contents,
+		contents:     contents,
+		relativePath: path,
 	}
 }
 
-func (d *database) addDocument(name string, contents []byte, user string) {
-	doc := newDocument(contents, user)
+func (d *database) addDocument(path string, name string, contents []byte, user string) (replaced bool) {
+	doc := newDocument(path, contents, user)
+	replaced = false
+	if _, ok := d.documents.Load(name); ok {
+		replaced = true
+	}
 	d.documents.Store(name, &doc)
+	return
 }
 
 func (d *database) getDocument(name string) (*document, error) {
@@ -50,29 +65,26 @@ func (d *database) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-type Metadata struct {
-	createdBy      string
-	createdAt      int64
-	lastModifiedBy string
-	lastModifiedAt int64
-}
-
 type document struct {
-	metadata    Metadata
-	contents    []byte
-	collections sync.Map /*[string]*collection*/
+	relativePath string
+	metadata     Idocument.Metadata
+	contents     []byte
+	collections  sync.Map /*[string]*collection*/
 }
 
 func (d *document) setContents(contents []byte, user string) {
-	d.metadata.lastModifiedBy = user
-	d.metadata.lastModifiedAt = time.Now().UnixMilli()
+	d.metadata.LastModifiedBy = user
+	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 	d.contents = contents
 }
 
-func (d *document) getContents() []byte {
+func (d document) GetRelativePath() string {
+	return d.relativePath
+}
+func (d document) GetContents() []byte {
 	return d.contents
 }
-func (d *document) getMeta() Metadata {
+func (d document) GetMeta() Idocument.Metadata {
 	return d.metadata
 }
 
@@ -92,8 +104,8 @@ type collection struct {
 	documents sync.Map /*[string]*document*/
 }
 
-func (c *collection) addDocument(name string, contents []byte, user string) {
-	doc := newDocument(contents, user)
+func (c *collection) addDocument(path string, name string, contents []byte, user string) {
+	doc := newDocument(path, contents, user)
 	c.documents.Store(name, &doc)
 }
 
@@ -105,86 +117,111 @@ func (c *collection) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-type Action int
-
-type GetPather interface {
-	GetPath() []string
+type databaseSystemAccessor struct {
+	databaseResponse        chan any
+	errchan                 chan error
+	doCreateDatabaseCommand chan systemAccessor.CreateDatabaseCommand
+	doGetDatabaseCommand    chan systemAccessor.GetDatabaseCommand
+	doPutDocumentCommand    chan systemAccessor.PutDocumentCommand
+	doGetDocumentCommand    chan systemAccessor.GetDocumentCommand
 }
 
-type CreateDatabaseCommand GetPather
-type GetDatabaseCommand GetPather
-type GetDocumentCommand GetPather
-type PutDocumentCommand interface {
-	getPath() []string
-	getContents() []byte
-	getUser() string
+func (s databaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
+	s.doCreateDatabaseCommand <- path
+	err = <-s.errchan
+	<-s.databaseResponse
+	return
 }
 
-type SystemAccessor struct {
-	s                       *System
-	Status                  chan any
-	DoCreateDatabaseCommand chan CreateDatabaseCommand
-	DoGetDatabaseCommand    chan GetDatabaseCommand
-	DoPutDocumentCommand    chan PutDocumentCommand
-	DoGetDocumentCommand    chan GetDocumentCommand
+func (s databaseSystemAccessor) GetDatabaseCommand(path systemAccessor.GetPather) (docs []Idocument.Idocument, err error) {
+	s.doGetDatabaseCommand <- path
+	err, docs = (<-s.errchan), (<-s.databaseResponse).([]Idocument.Idocument)
+	return
 }
 
-func NewSystemAccessor(s *System) SystemAccessor {
+func (s databaseSystemAccessor) PutDocumentCommand(command systemAccessor.PutDocumentCommand) (doc bool, err error) {
+	s.doPutDocumentCommand <- command
+	err, doc = <-s.errchan, (<-s.databaseResponse).(bool)
+	return
+}
+
+func (s databaseSystemAccessor) GetDocumentCommand(path systemAccessor.GetPather) (doc Idocument.Idocument, err error) {
+	s.doGetDocumentCommand <- path
+	err, doc = <-s.errchan, (<-s.databaseResponse).(Idocument.Idocument)
+	return
+}
+
+func NewDatabaseSystemAccessor(s *System) databaseSystemAccessor {
 	status := make(chan any)
-	doCreateDatabaseCommand := make(chan CreateDatabaseCommand)
-	doGetDatabaseCommand := make(chan GetDatabaseCommand)
-	doPutDocumentCommand := make(chan PutDocumentCommand)
-	doGetDocumentCommand := make(chan GetDocumentCommand)
+	errchan := make(chan error)
+	doCreateDatabaseCommand := make(chan systemAccessor.CreateDatabaseCommand)
+	doGetDatabaseCommand := make(chan systemAccessor.GetDatabaseCommand)
+	doPutDocumentCommand := make(chan systemAccessor.PutDocumentCommand)
+	doGetDocumentCommand := make(chan systemAccessor.GetDocumentCommand)
 	go func() {
 		for {
 			select {
 			case command := <-doCreateDatabaseCommand:
-				s.createDatabase(command.GetPath()[1])
+				err := s.createDatabase(command.GetPath()[1])
+				if err != nil {
+					errchan <- err
+				} else {
+					errchan <- nil
+				}
 				status <- nil
 
 			case command := <-doGetDatabaseCommand:
 				d, err := s.getDatabase(command.GetPath()[1])
+				docs := make([]Idocument.Idocument, 0)
+
 				if err != nil {
-					status <- "Database does not exist"
+					errchan <- err
+					status <- docs
 					return
 				}
-				docs := make([]document, 0)
 				d.documents.Range(func(key any, value any) bool {
 					v := value.(*document)
-					docs = append(docs, document{v.getMeta(), v.getContents(), sync.Map{}})
+					docs = append(docs, &document{v.GetRelativePath(), v.GetMeta(), v.GetContents(), sync.Map{}})
 					return true
 				})
+				errchan <- nil
 				status <- docs
 			case command := <-doPutDocumentCommand:
-				path := command.getPath()
+				path := command.GetPath()
 				path = path[1:]
 				dat, err := s.getDatabase(path[0])
 				if err != nil {
-					status <- "Database does not exist"
+					errchan <- err
+					status <- false
 					return
 				}
 				path = path[1:]
 				name := path[0]
 
-				dat.addDocument(name, command.getContents(), command.getUser())
+				replaced := dat.addDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser())
+				errchan <- nil
+				status <- replaced
 			case command := <-doGetDocumentCommand:
 				path := command.GetPath()
 				path = path[1:]
 				dat, err := s.getDatabase(path[0])
 				if err != nil {
-					status <- "Database does not exist"
+					errchan <- errors.New("database does not exist")
+					status <- document{}
 					return
 				}
 				path = path[1:]
 				doc, err := dat.getDocument(path[0])
 				if err != nil {
-					status <- "Document does not exist"
+					errchan <- errors.New("document does not exist")
+					status <- document{}
 					return
 				}
-				status <- document{doc.getMeta(), doc.getContents(), sync.Map{}}
+				errchan <- nil
+				status <- &document{doc.GetRelativePath(), doc.GetMeta(), doc.GetContents(), sync.Map{}}
 			}
 		}
 	}()
 
-	return SystemAccessor{s, status, doCreateDatabaseCommand, doGetDatabaseCommand, doPutDocumentCommand, doGetDocumentCommand}
+	return databaseSystemAccessor{databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand}
 }

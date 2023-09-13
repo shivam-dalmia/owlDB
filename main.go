@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/database"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 )
@@ -43,7 +44,7 @@ func main() {
 	// Start server
 
 	port = 3318
-	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath))
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewDatabaseSystemAccessor(&database.System{}))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	slog.Info("Listening", "port", port)
