@@ -17,7 +17,7 @@ type System struct {
 
 func (s *System) createDatabase(name string) error {
 	if _, ok := s.databases.Load(name); ok {
-		return fmt.Errorf("Unable to create database, %s already exists", name)
+		return fmt.Errorf("unable to create database, %s already exists", name)
 	}
 	s.databases.Store(name, &database{})
 	return nil
@@ -117,41 +117,41 @@ func (c *collection) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-type DatabaseSystemAccessor struct {
-	Status                  chan any
-	Errchan                 chan error
-	DoCreateDatabaseCommand chan systemAccessor.CreateDatabaseCommand
-	DoGetDatabaseCommand    chan systemAccessor.GetDatabaseCommand
-	DoPutDocumentCommand    chan systemAccessor.PutDocumentCommand
-	DoGetDocumentCommand    chan systemAccessor.GetDocumentCommand
+type databaseSystemAccessor struct {
+	databaseResponse        chan any
+	errchan                 chan error
+	doCreateDatabaseCommand chan systemAccessor.CreateDatabaseCommand
+	doGetDatabaseCommand    chan systemAccessor.GetDatabaseCommand
+	doPutDocumentCommand    chan systemAccessor.PutDocumentCommand
+	doGetDocumentCommand    chan systemAccessor.GetDocumentCommand
 }
 
-func (s DatabaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
-	s.DoCreateDatabaseCommand <- path
-	err = <-s.Errchan
-	<-s.Status
+func (s databaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
+	s.doCreateDatabaseCommand <- path
+	err = <-s.errchan
+	<-s.databaseResponse
 	return
 }
 
-func (s DatabaseSystemAccessor) GetDatabaseCommand(path systemAccessor.GetPather) (docs []Idocument.Idocument, err error) {
-	s.DoGetDatabaseCommand <- path
-	err, docs = (<-s.Errchan), (<-s.Status).([]Idocument.Idocument)
+func (s databaseSystemAccessor) GetDatabaseCommand(path systemAccessor.GetPather) (docs []Idocument.Idocument, err error) {
+	s.doGetDatabaseCommand <- path
+	err, docs = (<-s.errchan), (<-s.databaseResponse).([]Idocument.Idocument)
 	return
 }
 
-func (s DatabaseSystemAccessor) PutDocumentCommand(command systemAccessor.PutDocumentCommand) (doc bool, err error) {
-	s.DoPutDocumentCommand <- command
-	err, doc = <-s.Errchan, (<-s.Status).(bool)
+func (s databaseSystemAccessor) PutDocumentCommand(command systemAccessor.PutDocumentCommand) (doc bool, err error) {
+	s.doPutDocumentCommand <- command
+	err, doc = <-s.errchan, (<-s.databaseResponse).(bool)
 	return
 }
 
-func (s DatabaseSystemAccessor) GetDocumentCommand(path systemAccessor.GetPather) (doc Idocument.Idocument, err error) {
-	s.DoGetDocumentCommand <- path
-	err, doc = <-s.Errchan, (<-s.Status).(Idocument.Idocument)
+func (s databaseSystemAccessor) GetDocumentCommand(path systemAccessor.GetPather) (doc Idocument.Idocument, err error) {
+	s.doGetDocumentCommand <- path
+	err, doc = <-s.errchan, (<-s.databaseResponse).(Idocument.Idocument)
 	return
 }
 
-func NewDatabaseSystemAccessor(s *System) DatabaseSystemAccessor {
+func NewDatabaseSystemAccessor(s *System) databaseSystemAccessor {
 	status := make(chan any)
 	errchan := make(chan error)
 	doCreateDatabaseCommand := make(chan systemAccessor.CreateDatabaseCommand)
@@ -223,5 +223,5 @@ func NewDatabaseSystemAccessor(s *System) DatabaseSystemAccessor {
 		}
 	}()
 
-	return DatabaseSystemAccessor{Status: status, Errchan: errchan, DoCreateDatabaseCommand: doCreateDatabaseCommand, DoGetDatabaseCommand: doGetDatabaseCommand, DoPutDocumentCommand: doPutDocumentCommand, DoGetDocumentCommand: doGetDocumentCommand}
+	return databaseSystemAccessor{databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand}
 }

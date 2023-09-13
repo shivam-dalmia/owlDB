@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
 	"testing"
-
-	"log/slog"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/database"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
@@ -55,7 +54,7 @@ type testCommand struct {
 	method         string
 	body           string
 	expectedStatus int
-	testBody       func([]byte) error
+	bodyValidator  func([]byte) error
 }
 
 func compareBytes(expected string) func([]byte) error {
@@ -173,7 +172,7 @@ func TestHttpSequences(t *testing.T) {
 		{name: "Add and get documents in multiple databases",
 			commands: []testCommand{
 				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db", "PUT", "{}", http.StatusBadRequest, compareBytes("Unable to create database, db already exists")},
+				{"/v1/db", "PUT", "{}", http.StatusBadRequest, compareBytes("unable to create database, db already exists")},
 				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
 				{"/v1/db/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc2\"}")},
 				{"/v1/db2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2\"}")},
@@ -210,7 +209,6 @@ func TestHttpSequences(t *testing.T) {
 					sort.Slice(gotStructs, func(i, j int) bool {
 						return gotStructs[i].Path < gotStructs[j].Path
 					})
-					// t.Logf("%s", string(got))
 					expectedPaths := []string{"doc", "doc2"}
 					expectedBodys := []string{"{\"key\":\"value\"}", "{\"key\":\"value2\"}"}
 					for i, gotStruct := range gotStructs {
@@ -235,7 +233,7 @@ func TestHttpSequences(t *testing.T) {
 					t.Errorf("STEP %d: STATUS CODE WRONG: got %s, want %d", j, ans.Status, tt.expectedStatus)
 				}
 				body, _ := io.ReadAll(ans.Body)
-				if err := tt.testBody(body); err != nil {
+				if err := tt.bodyValidator(body); err != nil {
 					t.Errorf("RETURN BODY WRONG: %s", err.Error())
 				}
 			}
