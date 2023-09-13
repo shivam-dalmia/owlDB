@@ -21,8 +21,8 @@ type PathParser interface {
 }
 
 type owlDBMux struct {
-	parser PathParser
-	d      systemAccessor.SystemAccessor
+	parser         PathParser
+	systemAccessor systemAccessor.SystemAccessor
 }
 
 func MakeOwlDBMux(parser PathParser, sa systemAccessor.SystemAccessor) (oMux http.Handler) {
@@ -50,8 +50,13 @@ func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Pa
 
 	switch r.Method {
 	case http.MethodPut:
-		o.d.DoCreateDatabaseCommand <- path
-		<-o.d.Status
+		err := o.systemAccessor.CreateDatabaseCommand(path)
+
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(err.Error()))
+			break
+		}
 		ret, err := json.Marshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path})
@@ -61,7 +66,7 @@ func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Pa
 			break
 		}
 		w.Header().Add("Location", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusCreated)
 		w.Write(ret)
 	case http.MethodDelete:
 		w.WriteHeader(http.StatusOK)
@@ -76,10 +81,12 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 
 	switch r.Method {
 	case http.MethodGet:
-		o.d.DoGetDatabaseCommand <- path
-		var docs []document.Idocument = make([]document.Idocument, 0)
-		docs = (<-o.d.Status).([]document.Idocument)
-
+		docs, err := o.systemAccessor.GetDatabaseCommand(path)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(err.Error()))
+			break
+		}
 		rets := make([]struct {
 			Path string
 			Doc  string
@@ -149,17 +156,13 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 
 	switch r.Method {
 	case http.MethodGet:
-		o.d.DoGetDocumentCommand <- path
-		var doc document.Idocument
-		err := <-o.d.Errchan
+		doc, err := o.systemAccessor.GetDocumentCommand(path)
 		if err != nil {
 			slog.Error(err.Error())
 			w.WriteHeader(http.StatusNotFound)
 			w.Write([]byte(err.Error()))
 			break
 		}
-		adoc := <-o.d.Status
-		doc = adoc.(document.Idocument)
 
 		ret, err := json.Marshal(struct {
 			Path string `json:"path"`
@@ -177,15 +180,13 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 		w.Write(ret)
 	case http.MethodPut:
 		body, _ := io.ReadAll(r.Body)
-		o.d.DoPutDocumentCommand <- putDoc{path: path, contents: body, user: "test user"}
-		err := <-o.d.Errchan
+		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user"})
 		if err != nil {
 			slog.Error(err.Error())
-			w.WriteHeader(http.StatusNotFound)
+			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(err.Error()))
 			break
 		}
-		replaced := (<-o.d.Status).(bool)
 		ret, err := json.Marshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path})

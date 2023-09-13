@@ -44,7 +44,7 @@ func main() {
 	// Start server
 
 	port = 3318
-	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewSystemAccessor(&database.System{}))
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewDatabaseSystemAccessor(&database.System{}))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	slog.Info("Listening", "port", port)

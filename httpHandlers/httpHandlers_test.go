@@ -24,7 +24,7 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 }
 
 func serve(port int) (server http.Server) {
-	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewSystemAccessor(&database.System{}))
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewDatabaseSystemAccessor(&database.System{}))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
@@ -38,9 +38,11 @@ func serve(port int) (server http.Server) {
 	return
 }
 
-func testReq(port int, path string, meth string, body string, t *testing.T) (resp *http.Response) {
+func testReq(port int, path string, meth string, body string, auth string, t *testing.T) (resp *http.Response) {
 	client := http.DefaultClient
 	req, _ := http.NewRequest(meth, fmt.Sprintf("http://localhost:%d%s", port, path), strings.NewReader(body))
+	req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", auth))
+	req.Header.Add("content-type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Error("Failed making request")
@@ -96,27 +98,108 @@ func TestHttpSequences(t *testing.T) {
 	}{
 		{name: "Add a database",
 			commands: []testCommand{
-				{"/v1/database", "PUT", "{}}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database\"}")},
+				{"/v1/database", "PUT", "{}}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database\"}")},
 			},
 		},
 		{name: "Add a document",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
 				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
 			},
 		},
 		{name: "Add and get a document",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
 				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
 				{"/v1/db/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
 			},
 		},
 		{name: "Add and get documents",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
 				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
 				{"/v1/db/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc2\"}")},
+				{"/v1/db/", "GET", "", http.StatusOK, func(got []byte) error {
+					var gotStructs []struct {
+						Path string `json:"path"`
+						Doc  string `json:"doc"`
+						Meta any    `json:"meta"`
+					}
+					json.Unmarshal(got, &gotStructs)
+					sort.Slice(gotStructs, func(i, j int) bool {
+						return gotStructs[i].Path < gotStructs[j].Path
+					})
+					// t.Logf("%s", string(got))
+					expectedPaths := []string{"doc", "doc2"}
+					expectedBodys := []string{"{\"key\":\"value\"}", "{\"key\":\"value2\"}"}
+					for i, gotStruct := range gotStructs {
+						b, _ := json.Marshal(gotStruct)
+						if err := compareDocs(expectedPaths[i], expectedBodys[i])(b); err != nil {
+							return fmt.Errorf("Error in document %d: %s", i, err.Error())
+						}
+					}
+					return nil
+				}},
+			},
+		},
+		{name: "Get a non existent document",
+			commands: []testCommand{
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db/doc", "GET", "", http.StatusNotFound, compareBytes("document does not exist")},
+			},
+		},
+		{name: "Get a non existent document from a non existent database",
+			commands: []testCommand{
+				{"/v1/db/doc", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+			},
+		},
+		{name: "Get non existent documents from a non existent database",
+			commands: []testCommand{
+				{"/v1/db/", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+			},
+		},
+		{name: "Put document into a non existent database",
+			commands: []testCommand{
+				{"/v1/db/doc", "PUT", "", http.StatusBadRequest, compareBytes("database does not exist")},
+			},
+		},
+		{name: "Document creation and replacement give different codes",
+			commands: []testCommand{
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
+				{"/v1/db/doc", "PUT", "{\"key\":\"value2\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
+			},
+		},
+		{name: "Add and get documents in multiple databases",
+			commands: []testCommand{
+				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
+				{"/v1/db", "PUT", "{}", http.StatusBadRequest, compareBytes("Unable to create database, db already exists")},
+				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
+				{"/v1/db/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc2\"}")},
+				{"/v1/db2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2\"}")},
+				{"/v1/db2/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2/doc\"}")},
+				{"/v1/db2/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
+				{"/v1/db2/", "GET", "", http.StatusOK, func(got []byte) error {
+					var gotStructs []struct {
+						Path string `json:"path"`
+						Doc  string `json:"doc"`
+						Meta any    `json:"meta"`
+					}
+					json.Unmarshal(got, &gotStructs)
+					sort.Slice(gotStructs, func(i, j int) bool {
+						return gotStructs[i].Path < gotStructs[j].Path
+					})
+					// t.Logf("%s", string(got))
+					expectedPaths := []string{"doc"}
+					expectedBodys := []string{"{\"key\":\"value\"}"}
+					for i, gotStruct := range gotStructs {
+						b, _ := json.Marshal(gotStruct)
+						if err := compareDocs(expectedPaths[i], expectedBodys[i])(b); err != nil {
+							return fmt.Errorf("Error in document %d: %s", i, err.Error())
+						}
+					}
+					return nil
+				}},
 				{"/v1/db/", "GET", "", http.StatusOK, func(got []byte) error {
 					var gotStructs []struct {
 						Path string `json:"path"`
@@ -146,10 +229,10 @@ func TestHttpSequences(t *testing.T) {
 			port := 8080 + i
 			server := serve(port)
 			defer server.Close()
-			for _, tt := range ltt.commands {
-				ans := testReq(port, tt.path, tt.method, tt.body, t)
+			for j, tt := range ltt.commands {
+				ans := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if ans.StatusCode != tt.expectedStatus {
-					t.Errorf("STATUS CODE WRONG: got %s, want %d", ans.Status, tt.expectedStatus)
+					t.Errorf("STEP %d: STATUS CODE WRONG: got %s, want %d", j, ans.Status, tt.expectedStatus)
 				}
 				body, _ := io.ReadAll(ans.Body)
 				if err := tt.testBody(body); err != nil {

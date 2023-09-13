@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -14,14 +15,18 @@ type System struct {
 	databases sync.Map /*[string]*database*/
 }
 
-func (s *System) createDatabase(name string) {
+func (s *System) createDatabase(name string) error {
+	if _, ok := s.databases.Load(name); ok {
+		return fmt.Errorf("Unable to create database, %s already exists", name)
+	}
 	s.databases.Store(name, &database{})
+	return nil
 }
 
 func (s *System) getDatabase(name string) (*database, error) {
 	value, ok := s.databases.Load(name)
 	if !ok {
-		return &database{}, errors.New("database not found")
+		return &database{}, errors.New("database does not exist")
 	}
 	return value.(*database), nil
 }
@@ -73,13 +78,13 @@ func (d *document) setContents(contents []byte, user string) {
 	d.contents = contents
 }
 
-func (d *document) GetRelativePath() string {
+func (d document) GetRelativePath() string {
 	return d.relativePath
 }
-func (d *document) GetContents() []byte {
+func (d document) GetContents() []byte {
 	return d.contents
 }
-func (d *document) GetMeta() Idocument.Metadata {
+func (d document) GetMeta() Idocument.Metadata {
 	return d.metadata
 }
 
@@ -112,7 +117,41 @@ func (c *collection) getDocument(name string) (*document, error) {
 	return value.(*document), nil
 }
 
-func NewSystemAccessor(s *System) systemAccessor.SystemAccessor {
+type DatabaseSystemAccessor struct {
+	Status                  chan any
+	Errchan                 chan error
+	DoCreateDatabaseCommand chan systemAccessor.CreateDatabaseCommand
+	DoGetDatabaseCommand    chan systemAccessor.GetDatabaseCommand
+	DoPutDocumentCommand    chan systemAccessor.PutDocumentCommand
+	DoGetDocumentCommand    chan systemAccessor.GetDocumentCommand
+}
+
+func (s DatabaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
+	s.DoCreateDatabaseCommand <- path
+	err = <-s.Errchan
+	<-s.Status
+	return
+}
+
+func (s DatabaseSystemAccessor) GetDatabaseCommand(path systemAccessor.GetPather) (docs []Idocument.Idocument, err error) {
+	s.DoGetDatabaseCommand <- path
+	err, docs = (<-s.Errchan), (<-s.Status).([]Idocument.Idocument)
+	return
+}
+
+func (s DatabaseSystemAccessor) PutDocumentCommand(command systemAccessor.PutDocumentCommand) (doc bool, err error) {
+	s.DoPutDocumentCommand <- command
+	err, doc = <-s.Errchan, (<-s.Status).(bool)
+	return
+}
+
+func (s DatabaseSystemAccessor) GetDocumentCommand(path systemAccessor.GetPather) (doc Idocument.Idocument, err error) {
+	s.DoGetDocumentCommand <- path
+	err, doc = <-s.Errchan, (<-s.Status).(Idocument.Idocument)
+	return
+}
+
+func NewDatabaseSystemAccessor(s *System) DatabaseSystemAccessor {
 	status := make(chan any)
 	errchan := make(chan error)
 	doCreateDatabaseCommand := make(chan systemAccessor.CreateDatabaseCommand)
@@ -123,28 +162,36 @@ func NewSystemAccessor(s *System) systemAccessor.SystemAccessor {
 		for {
 			select {
 			case command := <-doCreateDatabaseCommand:
-				s.createDatabase(command.GetPath()[1])
+				err := s.createDatabase(command.GetPath()[1])
+				if err != nil {
+					errchan <- err
+				} else {
+					errchan <- nil
+				}
 				status <- nil
 
 			case command := <-doGetDatabaseCommand:
 				d, err := s.getDatabase(command.GetPath()[1])
+				docs := make([]Idocument.Idocument, 0)
+
 				if err != nil {
-					status <- "Database does not exist"
+					errchan <- err
+					status <- docs
 					return
 				}
-				docs := make([]Idocument.Idocument, 0)
 				d.documents.Range(func(key any, value any) bool {
 					v := value.(*document)
 					docs = append(docs, &document{v.GetRelativePath(), v.GetMeta(), v.GetContents(), sync.Map{}})
 					return true
 				})
+				errchan <- nil
 				status <- docs
 			case command := <-doPutDocumentCommand:
 				path := command.GetPath()
 				path = path[1:]
 				dat, err := s.getDatabase(path[0])
 				if err != nil {
-					errchan <- errors.New("database does not exist")
+					errchan <- err
 					status <- false
 					return
 				}
@@ -176,5 +223,5 @@ func NewSystemAccessor(s *System) systemAccessor.SystemAccessor {
 		}
 	}()
 
-	return systemAccessor.SystemAccessor{Status: status, Errchan: errchan, DoCreateDatabaseCommand: doCreateDatabaseCommand, DoGetDatabaseCommand: doGetDatabaseCommand, DoPutDocumentCommand: doPutDocumentCommand, DoGetDocumentCommand: doGetDocumentCommand}
+	return DatabaseSystemAccessor{Status: status, Errchan: errchan, DoCreateDatabaseCommand: doCreateDatabaseCommand, DoGetDatabaseCommand: doGetDatabaseCommand, DoPutDocumentCommand: doPutDocumentCommand, DoGetDocumentCommand: doGetDocumentCommand}
 }
