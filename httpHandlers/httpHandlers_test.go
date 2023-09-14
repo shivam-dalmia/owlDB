@@ -102,23 +102,23 @@ func TestHttpSequences(t *testing.T) {
 		},
 		{name: "Add a document",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
+				{"/v1/db1", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db1\"}")},
+				{"/v1/db1/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db1/doc\"}")},
 			},
 		},
 		{name: "Add and get a document",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
-				{"/v1/db/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
+				{"/v1/db2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2\"}")},
+				{"/v1/db2/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2/doc\"}")},
+				{"/v1/db2/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
 			},
 		},
 		{name: "Add and get documents",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
-				{"/v1/db/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc2\"}")},
-				{"/v1/db/", "GET", "", http.StatusOK, func(got []byte) error {
+				{"/v1/db3", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db3\"}")},
+				{"/v1/db3/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db3/doc\"}")},
+				{"/v1/db3/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db3/doc2\"}")},
+				{"/v1/db3/", "GET", "", http.StatusOK, func(got []byte) error {
 					var gotStructs []struct {
 						Path string `json:"path"`
 						Doc  string `json:"doc"`
@@ -143,42 +143,42 @@ func TestHttpSequences(t *testing.T) {
 		},
 		{name: "Get a non existent document",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db/doc", "GET", "", http.StatusNotFound, compareBytes("document does not exist")},
+				{"/v1/db4", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db4\"}")},
+				{"/v1/db4/doc", "GET", "", http.StatusNotFound, compareBytes("document does not exist")},
 			},
 		},
 		{name: "Get a non existent document from a non existent database",
 			commands: []testCommand{
-				{"/v1/db/doc", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+				{"/v1/db5/doc", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
 			},
 		},
 		{name: "Get non existent documents from a non existent database",
 			commands: []testCommand{
-				{"/v1/db/", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+				{"/v1/db6/", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
 			},
 		},
 		{name: "Put document into a non existent database",
 			commands: []testCommand{
-				{"/v1/db/doc", "PUT", "", http.StatusBadRequest, compareBytes("database does not exist")},
+				{"/v1/db7/doc", "PUT", "", http.StatusBadRequest, compareBytes("database does not exist")},
 			},
 		},
 		{name: "Document creation and replacement give different codes",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value2\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
+				{"/v1/db8", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db8\"}")},
+				{"/v1/db8/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db8/doc\"}")},
+				{"/v1/db8/doc", "PUT", "{\"key\":\"value2\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/db8/doc\"}")},
 			},
 		},
 		{name: "Add and get documents in multiple databases",
 			commands: []testCommand{
-				{"/v1/db", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db\"}")},
-				{"/v1/db", "PUT", "{}", http.StatusBadRequest, compareBytes("unable to create database, db already exists")},
-				{"/v1/db/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc\"}")},
-				{"/v1/db/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db/doc2\"}")},
-				{"/v1/db2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2\"}")},
-				{"/v1/db2/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db2/doc\"}")},
-				{"/v1/db2/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
-				{"/v1/db2/", "GET", "", http.StatusOK, func(got []byte) error {
+				{"/v1/db9", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9\"}")},
+				{"/v1/db9", "PUT", "{}", http.StatusBadRequest, compareBytes("unable to create database, db9 already exists")},
+				{"/v1/db9/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9/doc\"}")},
+				{"/v1/db9/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9/doc2\"}")},
+				{"/v1/db10", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db10\"}")},
+				{"/v1/db10/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db10/doc\"}")},
+				{"/v1/db10/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
+				{"/v1/db10/", "GET", "", http.StatusOK, func(got []byte) error {
 					var gotStructs []struct {
 						Path string `json:"path"`
 						Doc  string `json:"doc"`
@@ -199,7 +199,7 @@ func TestHttpSequences(t *testing.T) {
 					}
 					return nil
 				}},
-				{"/v1/db/", "GET", "", http.StatusOK, func(got []byte) error {
+				{"/v1/db9/", "GET", "", http.StatusOK, func(got []byte) error {
 					var gotStructs []struct {
 						Path string `json:"path"`
 						Doc  string `json:"doc"`
@@ -222,12 +222,16 @@ func TestHttpSequences(t *testing.T) {
 			},
 		},
 	}
-	for i, ltt := range tests {
+	port := 8080
+	server := serve(port)
+	defer server.Close()
+
+	for _, ltt := range tests {
 		t.Run(ltt.name, func(t *testing.T) {
-			port := 8080 + i
-			server := serve(port)
-			defer server.Close()
-			for j, tt := range ltt.commands {
+			local_commands := make([]testCommand, len(ltt.commands))
+			copy(local_commands, ltt.commands)
+			t.Parallel()
+			for j, tt := range local_commands {
 				ans := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if ans.StatusCode != tt.expectedStatus {
 					t.Errorf("STEP %d: STATUS CODE WRONG: got %s, want %d", j, ans.Status, tt.expectedStatus)

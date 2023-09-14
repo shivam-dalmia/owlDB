@@ -128,8 +128,7 @@ type databaseSystemAccessor struct {
 
 func (s databaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
 	s.doCreateDatabaseCommand <- path
-	err = <-s.errchan
-	<-s.databaseResponse
+	err, _ = <-s.errchan, <-s.databaseResponse
 	return
 }
 
@@ -177,7 +176,7 @@ func NewDatabaseSystemAccessor(s *System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- docs
-					return
+					continue
 				}
 				d.documents.Range(func(key any, value any) bool {
 					v := value.(*document)
@@ -193,7 +192,7 @@ func NewDatabaseSystemAccessor(s *System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- false
-					return
+					continue
 				}
 				path = path[1:]
 				name := path[0]
@@ -208,14 +207,14 @@ func NewDatabaseSystemAccessor(s *System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- errors.New("database does not exist")
 					status <- document{}
-					return
+					continue
 				}
 				path = path[1:]
 				doc, err := dat.getDocument(path[0])
 				if err != nil {
 					errchan <- errors.New("document does not exist")
 					status <- document{}
-					return
+					continue
 				}
 				errchan <- nil
 				status <- &document{doc.GetRelativePath(), doc.GetMeta(), doc.GetContents(), sync.Map{}}

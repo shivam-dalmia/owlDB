@@ -4,6 +4,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,7 +28,17 @@ func main() {
 	var port int
 	var err error
 	// Your code goes here.
-
+	var pFlag = flag.Int("p", 3318, "port to listen on")
+	var sFlag = flag.String("s", "", "JSON schema file that must be used to validate all documents in the database")
+	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
+	flag.Parse()
+	port = *pFlag
+	if *sFlag == "" {
+		slog.Error("required to give a JSON schema file using flag -s")
+		return
+	}
+	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewDatabaseSystemAccessor(&database.System{}))
+	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'
 	// before this.
@@ -42,11 +53,6 @@ func main() {
 	}()
 
 	// Start server
-
-	port = 3318
-	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), database.NewDatabaseSystemAccessor(&database.System{}))
-	server.Addr = fmt.Sprintf("localhost:%d", port)
-
 	slog.Info("Listening", "port", port)
 	err = server.ListenAndServe()
 	if err != nil && err != http.ErrServerClosed {
