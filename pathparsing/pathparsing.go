@@ -1,9 +1,9 @@
 package pathparsing
 
 import (
+	"errors"
 	"net/url"
 	"strings"
-	"errors"
 )
 
 func ParsePath(pathname string) ([]string, error) {
@@ -12,7 +12,7 @@ func ParsePath(pathname string) ([]string, error) {
 	for i := range slicedpath {
 		changed, err := url.PathUnescape(slicedpath[i])
 		if err != nil {
-			return slicedpath, errors.New("Invalid Path")
+			return slicedpath, errors.New("invalid path")
 		}
 		slicedpath[i] = changed
 	}
