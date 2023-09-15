@@ -1,9 +1,9 @@
-package systemAccessor
+package ISystemAccessor
 
 import (
 	"encoding/json"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 )
 
 type GetPather interface {
@@ -20,7 +20,7 @@ type PutDocumentCommand interface {
 
 type SystemAccessor interface {
 	CreateDatabaseCommand(path GetPather) (err error)
-	GetDatabaseCommand(path GetPather) (docs []document.Idocument, err error)
+	GetDatabaseCommand(path GetPather) (docs []IDocument.IDocument, err error)
 	PutDocumentCommand(command PutDocumentCommand) (doc bool, err error)
-	GetDocumentCommand(path GetPather) (doc document.Idocument, err error)
+	GetDocumentCommand(path GetPather) (doc IDocument.IDocument, err error)
 }

@@ -1,4 +1,4 @@
-package document
+package IDocument
 
 import "encoding/json"
 
@@ -9,8 +9,10 @@ type Metadata struct {
 	LastModifiedAt int64  `json:"lastModifiedAt"`
 }
 
-type Idocument interface {
+type IDocument interface {
 	GetRelativePath() string
 	GetContents() json.RawMessage
 	GetMeta() Metadata
+	SetRelativePath(string, string)
+	SetContents([]byte, string)
 }
