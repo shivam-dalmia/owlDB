@@ -90,14 +90,14 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 		rets := make([]struct {
 			Path string `json:"path"`
 			Doc  string `json:"doc"`
-			Meta document.Metadata
+			Meta IDocument.Metadata
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
 				Path string `json:"path"`
 				Doc  string `json:"doc"`
-				Meta document.Metadata
+				Meta IDocument.Metadata
 			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
 		}
 

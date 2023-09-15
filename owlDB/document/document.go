@@ -1,6 +1,7 @@
 package document
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -10,14 +11,14 @@ import (
 type Document struct {
 	relativePath string
 	metadata     IDocument.Metadata
-	contents     []byte
+	contents     json.RawMessage
 	collections  sync.Map /*[string]*collection*/
 }
 
 func (d *Document) GetRelativePath() string {
 	return d.relativePath
 }
-func (d *Document) GetContents() []byte {
+func (d *Document) GetContents() json.RawMessage {
 	return d.contents
 }
 func (d *Document) GetMeta() IDocument.Metadata {

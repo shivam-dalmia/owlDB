@@ -69,13 +69,13 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- docs
-					return
+					continue
 				}
 				docs, err = d.GetAllDocuments()
 				if err != nil {
 					errchan <- err
 					status <- docs
-					return
+					continue
 				}
 				errchan <- nil
 				status <- docs
@@ -86,7 +86,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- false
-					return
+					continue
 				}
 				path = path[1:]
 				name := path[0]
@@ -100,15 +100,15 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				dat, err := s.GetDatabase(path[0])
 				if err != nil {
 					errchan <- errors.New("database does not exist")
-					status <- nil
-					return
+					status <- s.EmptyDoc()
+					continue
 				}
 				path = path[1:]
 				doc, err := dat.GetDocument(path[0])
 				if err != nil {
 					errchan <- errors.New("document does not exist")
-					status <- nil
-					return
+					status <- doc
+					continue
 				}
 				errchan <- nil
 				status <- doc

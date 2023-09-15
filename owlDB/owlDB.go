@@ -58,6 +58,10 @@ func (d *Database) AddDocument(path string, name string, contents []byte, user s
 	return
 }
 
+func (s *System) EmptyDoc() IDocument.IDocument {
+	return s.fac.NewDocument("", []byte(""), "")
+}
+
 func (d *Database) GetDocument(name string) (IDocument.IDocument, error) {
 	value, ok := d.documents.Load(name)
 	if !ok {
