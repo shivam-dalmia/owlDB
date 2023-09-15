@@ -88,15 +88,15 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 			break
 		}
 		rets := make([]struct {
-			Path string
-			Doc  string
+			Path string `json:"path"`
+			Doc  string `json:"doc"`
 			Meta document.Metadata
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
-				Path string
-				Doc  string
+				Path string `json:"path"`
+				Doc  string `json:"doc"`
 				Meta document.Metadata
 			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
 		}
@@ -136,14 +136,14 @@ func (o owlDBMux) handleCollectionSlash(w http.ResponseWriter, r *http.Request, 
 
 type putDoc struct {
 	path     []string
-	contents []byte
+	contents json.RawMessage
 	user     string
 }
 
 func (d putDoc) GetPath() []string {
 	return d.path
 }
-func (d putDoc) GetContents() []byte {
+func (d putDoc) GetContents() json.RawMessage {
 	return d.contents
 }
 func (d putDoc) GetUser() string {
@@ -169,7 +169,6 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 			Doc  string `json:"doc"`
 			Meta document.Metadata
 		}{doc.GetRelativePath(), string(doc.GetContents()), doc.GetMeta()})
-
 		if err != nil {
 			slog.Error("This should not have happened")
 			w.WriteHeader(http.StatusBadRequest)

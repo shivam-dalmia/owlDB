@@ -1,6 +1,10 @@
 package systemAccessor
 
-import "github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+import (
+	"encoding/json"
+
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+)
 
 type GetPather interface {
 	GetPath() []string
@@ -10,7 +14,7 @@ type GetDatabaseCommand GetPather
 type GetDocumentCommand GetPather
 type PutDocumentCommand interface {
 	GetPather
-	GetContents() []byte
+	GetContents() json.RawMessage
 	GetUser() string
 }
 

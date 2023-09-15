@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -35,7 +36,7 @@ type database struct {
 	documents sync.Map /*[string]*document*/
 }
 
-func newDocument(path string, contents []byte, user string) document {
+func newDocument(path string, contents json.RawMessage, user string) document {
 	return document{metadata: Idocument.Metadata{
 		CreatedBy:      user,
 		CreatedAt:      time.Now().UnixMilli(),
@@ -47,7 +48,7 @@ func newDocument(path string, contents []byte, user string) document {
 	}
 }
 
-func (d *database) addDocument(path string, name string, contents []byte, user string) (replaced bool) {
+func (d *database) addDocument(path string, name string, contents json.RawMessage, user string) (replaced bool) {
 	doc := newDocument(path, contents, user)
 	replaced = false
 	if _, ok := d.documents.Load(name); ok {
@@ -68,11 +69,11 @@ func (d *database) getDocument(name string) (*document, error) {
 type document struct {
 	relativePath string
 	metadata     Idocument.Metadata
-	contents     []byte
+	contents     json.RawMessage
 	collections  sync.Map /*[string]*collection*/
 }
 
-func (d *document) setContents(contents []byte, user string) {
+func (d *document) setContents(contents json.RawMessage, user string) {
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 	d.contents = contents
@@ -81,7 +82,7 @@ func (d *document) setContents(contents []byte, user string) {
 func (d document) GetRelativePath() string {
 	return d.relativePath
 }
-func (d document) GetContents() []byte {
+func (d document) GetContents() json.RawMessage {
 	return d.contents
 }
 func (d document) GetMeta() Idocument.Metadata {
@@ -104,7 +105,7 @@ type collection struct {
 	documents sync.Map /*[string]*document*/
 }
 
-func (c *collection) addDocument(path string, name string, contents []byte, user string) {
+func (c *collection) addDocument(path string, name string, contents json.RawMessage, user string) {
 	doc := newDocument(path, contents, user)
 	c.documents.Store(name, &doc)
 }

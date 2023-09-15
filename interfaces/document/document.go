@@ -1,5 +1,7 @@
 package document
 
+import "encoding/json"
+
 type Metadata struct {
 	CreatedBy      string `json:"createdBy"`
 	CreatedAt      int64  `json:"createdAt"`
@@ -9,6 +11,6 @@ type Metadata struct {
 
 type Idocument interface {
 	GetRelativePath() string
-	GetContents() []byte
+	GetContents() json.RawMessage
 	GetMeta() Metadata
 }
