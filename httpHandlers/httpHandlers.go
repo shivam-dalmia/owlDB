@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
 )
 
 type Path []string
@@ -22,10 +22,10 @@ type PathParser interface {
 
 type owlDBMux struct {
 	parser         PathParser
-	systemAccessor systemAccessor.SystemAccessor
+	systemAccessor ISystemAccessor.SystemAccessor
 }
 
-func MakeOwlDBMux(parser PathParser, sa systemAccessor.SystemAccessor) (oMux http.Handler) {
+func MakeOwlDBMux(parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux http.Handler) {
 	oMux = &owlDBMux{parser, sa}
 	return
 }
@@ -88,16 +88,16 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 			break
 		}
 		rets := make([]struct {
-			Path string
-			Doc  string
-			Meta document.Metadata
+			Path string `json:"path"`
+			Doc  string `json:"doc"`
+			Meta IDocument.Metadata
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
-				Path string
-				Doc  string
-				Meta document.Metadata
+				Path string `json:"path"`
+				Doc  string `json:"doc"`
+				Meta IDocument.Metadata
 			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
 		}
 
@@ -136,14 +136,14 @@ func (o owlDBMux) handleCollectionSlash(w http.ResponseWriter, r *http.Request, 
 
 type putDoc struct {
 	path     []string
-	contents []byte
+	contents json.RawMessage
 	user     string
 }
 
 func (d putDoc) GetPath() []string {
 	return d.path
 }
-func (d putDoc) GetContents() []byte {
+func (d putDoc) GetContents() json.RawMessage {
 	return d.contents
 }
 func (d putDoc) GetUser() string {
@@ -167,9 +167,8 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 		ret, err := json.Marshal(struct {
 			Path string `json:"path"`
 			Doc  string `json:"doc"`
-			Meta document.Metadata
+			Meta IDocument.Metadata
 		}{doc.GetRelativePath(), string(doc.GetContents()), doc.GetMeta()})
-
 		if err != nil {
 			slog.Error("This should not have happened")
 			w.WriteHeader(http.StatusBadRequest)
