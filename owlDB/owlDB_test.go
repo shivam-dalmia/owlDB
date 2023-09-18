@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// check behavior when database does not exist
 func TestGetDatabaseInvalid(t *testing.T) {
 	system := System{}
 	system.CreateDatabase("bozo database")
@@ -14,6 +15,7 @@ func TestGetDatabaseInvalid(t *testing.T) {
 	}
 }
 
+// check behavior when database does exist
 func TestGetDatabaseValid(t *testing.T) {
 	system := System{}
 	system.CreateDatabase("bozo database")
@@ -24,6 +26,7 @@ func TestGetDatabaseValid(t *testing.T) {
 	}
 }
 
+// check behavior when document does exist
 func TestDocumentValid(t *testing.T) {
 	system := System{}
 	system.CreateDatabase("bozo database")
@@ -38,6 +41,7 @@ func TestDocumentValid(t *testing.T) {
 	}
 }
 
+// check
 func TestDocumentInvalid(t *testing.T) {
 	system := System{}
 	system.CreateDatabase("bozo database")

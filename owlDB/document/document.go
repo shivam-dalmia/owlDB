@@ -1,3 +1,4 @@
+// This file contains the concrete implementation of a document.
 package document
 
 import (
@@ -8,6 +9,7 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 )
 
+// Concrete implementation of a document and its components
 type Document struct {
 	relativePath string
 	metadata     IDocument.Metadata
@@ -15,22 +17,29 @@ type Document struct {
 	collections  sync.Map /*[string]*collection*/
 }
 
+// gets the path to the document
 func (d *Document) GetRelativePath() string {
 	return d.relativePath
 }
+
+// gets the contents stored in the document
 func (d *Document) GetContents() json.RawMessage {
 	return d.contents
 }
+
+// gets the document's metadata
 func (d *Document) GetMeta() IDocument.Metadata {
 	return d.metadata
 }
 
+// sets the contents stored in the document
 func (d *Document) SetContents(contents []byte, user string) {
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 	d.contents = contents
 }
 
+// sets the path to the document
 func (d *Document) SetRelativePath(path string, user string) {
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
