@@ -6,6 +6,8 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 )
 
+// utility types for commands
+
 type GetPather interface {
 	GetPath() []string
 }
@@ -18,6 +20,7 @@ type PutDocumentCommand interface {
 	GetUser() string
 }
 
+// a system accessor provides safe, concurrent access to the underlying data system
 type SystemAccessor interface {
 	CreateDatabaseCommand(path GetPather) (err error)
 	GetDatabaseCommand(path GetPather) (docs []IDocument.IDocument, err error)
