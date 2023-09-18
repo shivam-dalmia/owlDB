@@ -3,7 +3,7 @@ package IDocument
 
 import "encoding/json"
 
-// Contains the concrete Metadata of a Document
+// Concrete implementation of a document's metadata
 type Metadata struct {
 	CreatedBy      string `json:"createdBy"`
 	CreatedAt      int64  `json:"createdAt"`

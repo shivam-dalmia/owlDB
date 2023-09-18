@@ -34,15 +34,19 @@ func (d *Document) GetMeta() IDocument.Metadata {
 
 // sets the contents stored in the document
 func (d *Document) SetContents(contents []byte, user string) {
+	// update Metadata
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
+
 	d.contents = contents
 }
 
 // sets the path to the document
 func (d *Document) SetRelativePath(path string, user string) {
+	// update Metadata
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
+
 	d.relativePath = path
 }
 

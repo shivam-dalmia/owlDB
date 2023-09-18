@@ -41,7 +41,7 @@ func TestDocumentValid(t *testing.T) {
 	}
 }
 
-// check
+// check behavior when document does not exist
 func TestDocumentInvalid(t *testing.T) {
 	system := System{}
 	system.CreateDatabase("bozo database")

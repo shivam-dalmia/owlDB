@@ -59,6 +59,7 @@ func NewDatabase(fac IDocumentFactory) *Database {
 // Creates a new document and adds it to the database
 func (d *Database) AddDocument(path string, name string, contents []byte, user string) (replaced bool) {
 	doc := d.fac.NewDocument(path, contents, user)
+
 	replaced = false
 	if _, ok := d.documents.Load(name); ok {
 		replaced = true
