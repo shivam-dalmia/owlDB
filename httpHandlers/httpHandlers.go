@@ -10,27 +10,55 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
 )
 
+// # Types
+
+// Path type satisfies the interface of anything that needs a path
 type Path []string
 
 func (p Path) GetPath() []string {
 	return p
 }
 
+// Interface for dependency injection of the path parser
 type PathParser interface {
 	ParsePath(pathname string) ([]string, error)
 }
 
-type owlDBMux struct {
+// A type that satisfies the type bound needed to send a put document command
+type putDoc struct {
+	path     []string
+	contents json.RawMessage
+	user     string
+}
+
+func (d putDoc) GetPath() []string {
+	return d.path
+}
+func (d putDoc) GetContents() json.RawMessage {
+	return d.contents
+}
+func (d putDoc) GetUser() string {
+	return d.user
+}
+
+// An owlDBRouter has a serveHTTP method and routes each request to the correct handlers
+type owlDBRouter struct {
 	parser         PathParser
 	systemAccessor ISystemAccessor.SystemAccessor
 }
 
-func MakeOwlDBMux(parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux http.Handler) {
-	oMux = &owlDBMux{parser, sa}
+// NewOwlDBRouter constructs an owlDBRouter with the injected dependencies
+// - parser accepts an interface that can parse a path string into a list of tokens
+// - sa is an interface that provides concurrent access to an underlying storage system
+func NewOwlDBRouter(parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux *owlDBRouter) {
+	oMux = &owlDBRouter{parser, sa}
 	return
 }
 
-func (o owlDBMux) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
+// # Request Handlers
+
+// handleAuth takes care of paths that start with /auth (authorization requests)
+func (o owlDBRouter) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -44,7 +72,8 @@ func (o owlDBMux) handleAuth(w http.ResponseWriter, r *http.Request, path []stri
 	}
 }
 
-func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Path) {
+// handleDatabase takes care of paths of the form /v1/<database>
+func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -54,7 +83,8 @@ func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Pa
 
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(err.Error()))
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
 			break
 		}
 		ret, err := json.Marshal(struct {
@@ -75,7 +105,8 @@ func (o owlDBMux) handleDatabase(w http.ResponseWriter, r *http.Request, path Pa
 	}
 }
 
-func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path) {
+// handleDatabaseSlash takes care of paths of the form /v1/<database>/
+func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -84,7 +115,8 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 		docs, err := o.systemAccessor.GetDatabaseCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(err.Error()))
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
 			break
 		}
 		rets := make([]struct {
@@ -116,7 +148,8 @@ func (o owlDBMux) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, pa
 	}
 }
 
-func (o owlDBMux) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path []string) {
+// handleCollectionSlash takes care of paths of the form /v1/<database>/<collection-path>/
+func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -134,23 +167,8 @@ func (o owlDBMux) handleCollectionSlash(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-type putDoc struct {
-	path     []string
-	contents json.RawMessage
-	user     string
-}
-
-func (d putDoc) GetPath() []string {
-	return d.path
-}
-func (d putDoc) GetContents() json.RawMessage {
-	return d.contents
-}
-func (d putDoc) GetUser() string {
-	return d.user
-}
-
-func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Path) {
+// handleDocument takes care of paths of the form /v1/<database>/<document-path>
+func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -160,7 +178,8 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 		if err != nil {
 			slog.Error(err.Error())
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(err.Error()))
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
 			break
 		}
 
@@ -172,7 +191,9 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 		if err != nil {
 			slog.Error("This should not have happened")
 			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(err.Error()))
+
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
 			break
 		}
 		w.WriteHeader(http.StatusOK)
@@ -183,7 +204,8 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 		if err != nil {
 			slog.Error(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(err.Error()))
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
 			break
 		}
 		ret, err := json.Marshal(struct {
@@ -209,19 +231,24 @@ func (o owlDBMux) handleDocument(w http.ResponseWriter, r *http.Request, path Pa
 	}
 }
 
-func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// ServeHTTP switches on paths to call the correct handler,
+// handlers themselves switch on request method
+func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL, "Method", r.Method)
+
+	// Immediately send back options
 	if r.Method == http.MethodOptions {
 		options(w, r)
 		return
 	}
+
 	path, err := o.parser.ParsePath(r.URL.Path)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-
 	l := len(path)
+
 	if path[0] == "auth" && l == 1 { // auth request
 		o.handleAuth(w, r, path)
 		return
@@ -241,21 +268,22 @@ func (o *owlDBMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if l == 3 && path[2] == "" { // this form is a database with a slash
+	if l == 3 && path[2] == "" { // this form is a database with a slash at the end
 		o.handleDatabaseSlash(w, r, path)
 		return
 	}
 
-	if path[l-1] == "" { // this form is a collection with a slash
+	if path[l-1] == "" { // this form is a collection with a slash at the end
 		o.handleCollectionSlash(w, r, path)
 		return
 	}
 
-	// anything else is a document (documents don't end with "/" collections do)
+	// anything else is a document (documents don't end with "/", collections do)
 	o.handleDocument(w, r, path)
 
 }
 
+// A standard slate of options we can send to anyone who asks
 func options(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
 	w.Header().Set("Access-Control-Allow-Origin", "*")

@@ -39,7 +39,7 @@ func MakeDocument(path string, contents []byte, user string) IDocument.IDocument
 }
 
 func serve(port int) (server http.Server) {
-	server.Handler = httpHandlers.MakeOwlDBMux(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
@@ -90,17 +90,12 @@ func compareDocs(expectedPath string, expectedBody string) func([]byte) error {
 			Meta any    `json:"meta"`
 		}
 		json.Unmarshal(got, &gotStruct)
-		myStruct := struct {
-			Path string `json:"path"`
-			Doc  string `json:"doc"`
-			Meta any    `json:"meta"`
-		}{expectedPath, expectedBody, nil}
 
-		if myStruct.Doc != gotStruct.Doc {
-			return fmt.Errorf("Body wrong got %s wanted %s", gotStruct.Doc, myStruct.Doc)
+		if expectedBody != gotStruct.Doc {
+			return fmt.Errorf("Body wrong got %s wanted %s", gotStruct.Doc, expectedBody)
 		}
-		if myStruct.Path != gotStruct.Path {
-			return fmt.Errorf("Path wrong got %s wanted %s", gotStruct.Path, myStruct.Path)
+		if expectedPath != gotStruct.Path {
+			return fmt.Errorf("Path wrong got %s wanted %s", gotStruct.Path, expectedPath)
 		}
 		return nil
 	}
@@ -160,22 +155,22 @@ func TestHttpSequences(t *testing.T) {
 		{name: "Get a non existent document",
 			commands: []testCommand{
 				{"/v1/db4", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db4\"}")},
-				{"/v1/db4/doc", "GET", "", http.StatusNotFound, compareBytes("document does not exist")},
+				{"/v1/db4/doc", "GET", "", http.StatusNotFound, compareBytes("\"document does not exist\"")},
 			},
 		},
 		{name: "Get a non existent document from a non existent database",
 			commands: []testCommand{
-				{"/v1/db5/doc", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+				{"/v1/db5/doc", "GET", "", http.StatusNotFound, compareBytes("\"database does not exist\"")},
 			},
 		},
 		{name: "Get non existent documents from a non existent database",
 			commands: []testCommand{
-				{"/v1/db6/", "GET", "", http.StatusNotFound, compareBytes("database does not exist")},
+				{"/v1/db6/", "GET", "", http.StatusNotFound, compareBytes("\"database does not exist\"")},
 			},
 		},
 		{name: "Put document into a non existent database",
 			commands: []testCommand{
-				{"/v1/db7/doc", "PUT", "", http.StatusBadRequest, compareBytes("database does not exist")},
+				{"/v1/db7/doc", "PUT", "", http.StatusBadRequest, compareBytes("\"database does not exist\"")},
 			},
 		},
 		{name: "Document creation and replacement give different codes",
@@ -188,7 +183,7 @@ func TestHttpSequences(t *testing.T) {
 		{name: "Add and get documents in multiple databases",
 			commands: []testCommand{
 				{"/v1/db9", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9\"}")},
-				{"/v1/db9", "PUT", "{}", http.StatusBadRequest, compareBytes("unable to create database, db9 already exists")},
+				{"/v1/db9", "PUT", "{}", http.StatusBadRequest, compareBytes("\"unable to create database, db9 already exists\"")},
 				{"/v1/db9/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9/doc\"}")},
 				{"/v1/db9/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db9/doc2\"}")},
 				{"/v1/db10", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db10\"}")},
@@ -246,7 +241,7 @@ func TestHttpSequences(t *testing.T) {
 		t.Run(ltt.name, func(t *testing.T) {
 			local_commands := make([]testCommand, len(ltt.commands))
 			copy(local_commands, ltt.commands)
-			// t.Parallel()
+			t.Parallel()
 			for j, tt := range local_commands {
 				ans := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if ans.StatusCode != tt.expectedStatus {
