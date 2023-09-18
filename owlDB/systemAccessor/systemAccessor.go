@@ -9,15 +9,26 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 )
 
+// a system accessor provides safe, concurrent access to the underlying data system
+// this concrete implementation used channels to send and receive commands concurrently
 type databaseSystemAccessor struct {
-	databaseResponse        chan any
-	errchan                 chan error
-	doCreateDatabaseCommand chan ISystemAccessor.CreateDatabaseCommand
-	doGetDatabaseCommand    chan ISystemAccessor.GetDatabaseCommand
-	doPutDocumentCommand    chan ISystemAccessor.PutDocumentCommand
-	doGetDocumentCommand    chan ISystemAccessor.GetDocumentCommand
+	databaseResponse        <-chan any
+	errchan                 <-chan error
+	doCreateDatabaseCommand chan<- ISystemAccessor.CreateDatabaseCommand
+	doGetDatabaseCommand    chan<- ISystemAccessor.GetDatabaseCommand
+	doPutDocumentCommand    chan<- ISystemAccessor.PutDocumentCommand
+	doGetDocumentCommand    chan<- ISystemAccessor.GetDocumentCommand
 }
 
+// Since all channels are unbuffered and  we block on sending,
+// we know when we receive a response it will be ours, since
+// the servicer goroutine only handles one request at a time
+
+// These methods abstract away the channel implementation and strongly type the
+// response (the response channel is typed as any simply because it would get unwieldy)
+// to make a response channel for every type, and would be functionally the same as
+// asserting the any). These methods contain the any in this package only, so we will
+// be okay.
 func (s databaseSystemAccessor) CreateDatabaseCommand(path ISystemAccessor.GetPather) (err error) {
 	s.doCreateDatabaseCommand <- path
 	err = <-s.errchan
@@ -43,15 +54,22 @@ func (s databaseSystemAccessor) GetDocumentCommand(path ISystemAccessor.GetPathe
 	return
 }
 
+// This function builds the collection of channels, and also spawns a
+// handler goroutine that services requests on those channels
 func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
+	// Make channels that are all unbuffered, we rely on the blocking to synchronize commands and responses
 	status := make(chan any)
 	errchan := make(chan error)
 	doCreateDatabaseCommand := make(chan ISystemAccessor.CreateDatabaseCommand)
 	doGetDatabaseCommand := make(chan ISystemAccessor.GetDatabaseCommand)
 	doPutDocumentCommand := make(chan ISystemAccessor.PutDocumentCommand)
 	doGetDocumentCommand := make(chan ISystemAccessor.GetDocumentCommand)
+
+	// Spawn the servicer
 	go func() {
+		// Go forever
 		for {
+			// if there is an incoming command, service it and send the responses
 			select {
 			case command := <-doCreateDatabaseCommand:
 				err := s.CreateDatabase(command.GetPath()[1])
@@ -116,5 +134,6 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 		}
 	}()
 
+	// return the struct for users to interact with
 	return databaseSystemAccessor{databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand}
 }
