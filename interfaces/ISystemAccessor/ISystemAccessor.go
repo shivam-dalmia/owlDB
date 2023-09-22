@@ -8,6 +8,14 @@ import (
 
 // utility types for commands
 
+type PATCHoperations string
+
+const (
+	ArrayAdd    PATCHoperations = "ArrayAdd"
+	ArrayRemove PATCHoperations = "ArrayRemove"
+	ObjectAdd   PATCHoperations = "ObjectAdd"
+)
+
 type GetPather interface {
 	GetPath() []string
 }
@@ -19,6 +27,15 @@ type PutDocumentCommand interface {
 	GetContents() json.RawMessage
 	GetUser() string
 }
+type PatchCommand interface {
+	GetOp() PATCHoperations
+	GetJsonPointer() string
+	GetValue() json.RawMessage
+}
+type PatchDocumentCommand interface {
+	GetPather
+	GetPatchCommands() []PatchCommand
+}
 
 // a system accessor provides safe, concurrent access to the underlying data system
 type SystemAccessor interface {
@@ -26,4 +43,5 @@ type SystemAccessor interface {
 	GetDatabaseCommand(path GetPather) (docs []IDocument.IDocument, err error)
 	PutDocumentCommand(command PutDocumentCommand) (doc bool, err error)
 	GetDocumentCommand(path GetPather) (doc IDocument.IDocument, err error)
+	PatchDocumentCommand(command PatchDocumentCommand) (any any, err error)
 }

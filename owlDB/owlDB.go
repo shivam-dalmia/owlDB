@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 )
 
 type IDocumentFactory interface {
@@ -81,19 +82,83 @@ func (d *Database) GetAllDocuments() ([]IDocument.IDocument, error) {
 	return docs, nil
 }
 
-type Collection struct {
-	documents sync.Map /*[string]*document*/
+type PathFollowerVisitor[T any] interface {
+	System(*System, []string) (T, error)
+	Database(*Database, []string) (T, error)
+	Document(*document.Document, []string) (T, error)
+	Collection(*document.Collection, []string) (T, error)
 }
 
-// func (c *Collection) AddDocument(path string, name string, contents []byte, user string) {
-// 	doc := NewDocument(path, contents, user)
-// 	c.documents.Store(name, &doc)
-// }
+func AcceptPathFollower[T any](value any, path []string, visitor PathFollowerVisitor[T]) (T, error) {
 
-func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
-	value, ok := c.documents.Load(name)
-	if !ok {
-		return nil, errors.New("database not found")
+	switch val := value.(type) {
+	case *System:
+		return visitor.System(val, path)
+	case *Database:
+		return visitor.Database(val, path)
+	case *document.Document:
+		return visitor.Document(val, path)
+	case *document.Collection:
+		return visitor.Collection(val, path)
+	default:
+		var zero T
+		return zero, fmt.Errorf("invalid value: %v", value)
 	}
-	return value.(IDocument.IDocument), nil
+}
+
+type FollowPathToDocument struct{} /* implements owlDB.PathFollowerVisitor[document.Document]*/
+
+func (f FollowPathToDocument) System(system *System, path []string) (IDocument.IDocument, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("database does not exist")
+	}
+	next, err := system.GetDatabase(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("database does not exist")
+	}
+
+	return AcceptPathFollower[IDocument.IDocument](next, path[1:], f)
+}
+
+func (f FollowPathToDocument) Database(database *Database, path []string) (IDocument.IDocument, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("document does not exist")
+	}
+	next, err := database.GetDocument(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("document does not exist")
+	}
+	return AcceptPathFollower[IDocument.IDocument](next, path[1:], f)
+}
+
+func (f FollowPathToDocument) Document(doc *document.Document, path []string) (IDocument.IDocument, error) {
+	if len(path) == 0 {
+		return doc, nil
+	}
+	next, err := doc.GetCollection(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("didnt find %s", path[0])
+	}
+
+	return AcceptPathFollower[IDocument.IDocument](next, path[1:], f)
+}
+
+func (f FollowPathToDocument) Collection(collection *document.Collection, path []string) (IDocument.IDocument, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("document does not exist")
+	}
+	next, err := collection.GetDocument(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("document does not exist")
+	}
+
+	return AcceptPathFollower[IDocument.IDocument](next, path[1:], f)
+}
+
+func (s *System) FollowPathToDocument(path []string) (IDocument.IDocument, error) {
+	return AcceptPathFollower[IDocument.IDocument](s, path, FollowPathToDocument{})
 }
