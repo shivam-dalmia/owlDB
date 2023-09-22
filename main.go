@@ -14,6 +14,7 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
@@ -44,15 +45,14 @@ func main() {
 	var port int
 	var err error
 	// Your code goes here.
+
 	var pFlag = flag.Int("p", 3318, "port to listen on")
 	var sFlag = flag.String("s", "", "JSON schema file that must be used to validate all documents in the database")
 	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
 	flag.Parse()
 	port = *pFlag
-	if *sFlag == "" {
-		slog.Error("required to give a JSON schema file using flag -s")
-		return
-	}
+	jsonSchema.NewSchema(sFlag)
+
 	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
