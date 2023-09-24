@@ -1,4 +1,4 @@
-package jsonPatch
+package systemAccessor
 
 import (
 	"encoding/json"
@@ -15,9 +15,16 @@ type jsonPatchVisitor struct {
 	currentPath []string
 }
 
-func New(command ISystemAccessor.PatchCommand) jsonPatchVisitor {
-	p, _ := pathparsing.ParsePath(command.GetJsonPointer())
-	return jsonPatchVisitor{command, p}
+func NewJsonPatcher(command ISystemAccessor.PatchCommand) (jsonPatchVisitor, error) {
+	p, err := pathparsing.ParsePath(command.GetJsonPointer())
+	if err != nil || p[len(p)-1] == "" {
+		return jsonPatchVisitor{}, fmt.Errorf("malformed json pointer")
+	}
+	return jsonPatchVisitor{command, p}, nil
+}
+
+func (v jsonPatchVisitor) Patch(udoc any) (any, error) {
+	return jsonvisit.Accept[any](udoc, v)
 }
 
 // Process JSON Map by iterating through map and calling Accept

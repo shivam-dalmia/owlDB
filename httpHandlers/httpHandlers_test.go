@@ -273,7 +273,7 @@ func TestHttpSequences(t *testing.T) {
 	for _, ltt := range tests {
 		t.Run(ltt.name, func(t *testing.T) {
 			local_commands := ltt.commands
-			// t.Parallel()
+			t.Parallel()
 			for j, tt := range local_commands {
 				ans := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if ans.StatusCode != tt.expectedStatus {

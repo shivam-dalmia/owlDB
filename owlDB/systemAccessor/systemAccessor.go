@@ -8,9 +8,7 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonvisit"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor/jsonPatch"
 )
 
 // a system accessor provides safe, concurrent access to the underlying data system
@@ -152,7 +150,13 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				patches := command.GetPatchCommands()
 				for _, patch := range patches {
-					udoc, err = jsonvisit.Accept[any](udoc, jsonPatch.New(patch))
+					patcher, err := NewJsonPatcher(patch)
+					if err != nil {
+						errchan <- err
+						status <- nil
+						continue currentCommand
+					}
+					udoc, err = patcher.Patch(udoc)
 					if err != nil {
 						errchan <- err
 						status <- nil
