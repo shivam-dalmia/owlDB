@@ -93,23 +93,3 @@ func (d *Database) GetAllDocuments() ([]IDocument.IDocument, error) {
 
 	return docs, nil
 }
-
-// Concrete implementation of a collection
-type Collection struct {
-	documents sync.Map /*[string]*document*/
-}
-
-// Creates a new document and adds it to the collection
-// func (c *Collection) AddDocument(path string, name string, contents []byte, user string) {
-// 	doc := NewDocument(path, contents, user)
-// 	c.documents.Store(name, &doc)
-// }
-
-// Retrieves a document from the collection
-func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
-	value, ok := c.documents.Load(name)
-	if !ok {
-		return nil, errors.New("database not found")
-	}
-	return value.(IDocument.IDocument), nil
-}

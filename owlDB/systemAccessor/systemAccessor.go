@@ -1,8 +1,10 @@
 package systemAccessor
 
 import (
-	"errors"
+	"encoding/json"
 	"strings"
+
+	"log/slog"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
@@ -18,6 +20,7 @@ type databaseSystemAccessor struct {
 	doGetDatabaseCommand    chan<- ISystemAccessor.GetDatabaseCommand
 	doPutDocumentCommand    chan<- ISystemAccessor.PutDocumentCommand
 	doGetDocumentCommand    chan<- ISystemAccessor.GetDocumentCommand
+	doPatchDocumentCommand  chan<- ISystemAccessor.PatchDocumentCommand
 }
 
 // Since all channels are unbuffered and  we block on sending,
@@ -54,6 +57,12 @@ func (s databaseSystemAccessor) GetDocumentCommand(path ISystemAccessor.GetPathe
 	return
 }
 
+func (s databaseSystemAccessor) PatchDocumentCommand(command ISystemAccessor.PatchDocumentCommand) (attempted bool, err error) {
+	s.doPatchDocumentCommand <- command
+	err, attempted = <-s.errchan, (<-s.databaseResponse).(bool)
+	return
+}
+
 // This function builds the collection of channels, and also spawns a
 // handler goroutine that services requests on those channels
 func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
@@ -64,10 +73,12 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 	doGetDatabaseCommand := make(chan ISystemAccessor.GetDatabaseCommand)
 	doPutDocumentCommand := make(chan ISystemAccessor.PutDocumentCommand)
 	doGetDocumentCommand := make(chan ISystemAccessor.GetDocumentCommand)
+	doPatchDocumentCommand := make(chan ISystemAccessor.PatchDocumentCommand)
 
 	// Spawn the servicer
 	go func() {
 		// Go forever
+	currentCommand:
 		for {
 			// if there is an incoming command, service it and send the responses
 			select {
@@ -87,13 +98,13 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- docs
-					continue
+					continue currentCommand
 				}
 				docs, err = d.GetAllDocuments()
 				if err != nil {
 					errchan <- err
 					status <- docs
-					continue
+					continue currentCommand
 				}
 				errchan <- nil
 				status <- docs
@@ -104,7 +115,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				if err != nil {
 					errchan <- err
 					status <- false
-					continue
+					continue currentCommand
 				}
 				path = path[1:]
 				name := path[0]
@@ -114,26 +125,58 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				status <- replaced
 			case command := <-doGetDocumentCommand:
 				path := command.GetPath()
-				path = path[1:]
-				dat, err := s.GetDatabase(path[0])
+				doc, err := s.FollowPathToDocument(path[1:])
 				if err != nil {
-					errchan <- errors.New("database does not exist")
+					errchan <- err
 					status <- s.EmptyDoc()
-					continue
-				}
-				path = path[1:]
-				doc, err := dat.GetDocument(path[0])
-				if err != nil {
-					errchan <- errors.New("document does not exist")
-					status <- doc
-					continue
+					continue currentCommand
 				}
 				errchan <- nil
 				status <- doc
+
+			case command := <-doPatchDocumentCommand:
+				path := command.GetPath()
+				var doc IDocument.IDocument
+				var err error
+				if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
+					errchan <- err
+					status <- false
+					continue currentCommand
+				}
+				var udoc any
+				if err = json.Unmarshal(doc.GetContents(), &udoc); err != nil {
+					slog.Error("unable to unmarshal data", "error", err)
+					errchan <- err
+					status <- false
+					continue currentCommand
+				}
+				patches := command.GetPatchCommands()
+				for _, patch := range patches {
+					patcher, err := NewJsonPatcher(patch)
+					if err != nil {
+						errchan <- err
+						status <- true
+						continue currentCommand
+					}
+					udoc, err = patcher.Patch(udoc)
+					if err != nil {
+						errchan <- err
+						status <- true
+						continue currentCommand
+					}
+				}
+				newContents, err := json.Marshal(udoc)
+				if err != nil {
+					errchan <- err
+					status <- true
+					continue currentCommand
+				}
+				doc.SetContents(newContents, "test user")
+				errchan <- nil
+				status <- true
 			}
 		}
 	}()
-
 	// return the struct for users to interact with
-	return databaseSystemAccessor{databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand}
+	return databaseSystemAccessor{databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand, doPatchDocumentCommand: doPatchDocumentCommand}
 }

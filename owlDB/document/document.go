@@ -3,6 +3,7 @@ package document
 
 import (
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -49,15 +50,31 @@ func (d *Document) SetRelativePath(path string, user string) {
 
 	d.relativePath = path
 }
-
-/* func (d *Document) GetCollection(name string) (*owlDB.Collection, error) {
+func (d *Document) GetCollection(name string) (*Collection, error) {
 	value, ok := d.collections.Load(name)
 	if !ok {
 		return nil, errors.New("collection not found")
 	}
-	return value.(*owlDB.Collection), nil
+	return value.(*Collection), nil
 }
 
 func (d *Document) CreateCollection(name string) {
-	d.collections.Store(name, &owlDB.Collection{})
-} */
+	d.collections.Store(name, &Collection{})
+}
+
+type Collection struct {
+	documents sync.Map /*[string]*document*/
+}
+
+// func (c *Collection) AddDocument(path string, name string, contents []byte, user string) {
+// 	doc := NewDocument(path, contents, user)
+// 	c.documents.Store(name, &doc)
+// }
+
+func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
+	value, ok := c.documents.Load(name)
+	if !ok {
+		return nil, errors.New("database not found")
+	}
+	return value.(IDocument.IDocument), nil
+}

@@ -43,6 +43,33 @@ func (d putDoc) GetUser() string {
 	return d.user
 }
 
+type patch struct {
+	Op          ISystemAccessor.PATCHoperations `json:"op"`
+	JsonPointer string                          `json:"path"`
+	Value       json.RawMessage                 `json:"value"`
+}
+
+func (p patch) GetOp() ISystemAccessor.PATCHoperations {
+	return p.Op
+}
+func (p patch) GetJsonPointer() string {
+	return p.JsonPointer
+}
+func (p patch) GetValue() json.RawMessage {
+	return p.Value
+}
+
+type patches []ISystemAccessor.PatchCommand
+
+func (p patches) GetPatchCommands() []ISystemAccessor.PatchCommand {
+	return p
+}
+
+type PatchCommand struct {
+	ISystemAccessor.GetPather
+	patches
+}
+
 // An owlDBRouter has a serveHTTP method and routes each request to the correct handlers
 type owlDBRouter struct {
 	parser         PathParser                     // the router method needs a way to parse paths into tokens
@@ -253,7 +280,48 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 	case http.MethodDelete:
 		w.WriteHeader(http.StatusOK)
 	case http.MethodPatch:
+		body, _ := io.ReadAll(r.Body)
+		var unmarsheldBody []patch
+		err := json.Unmarshal(body, &unmarsheldBody)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			errStr, _ := json.Marshal("Malformed Request")
+			w.Write(errStr)
+			break
+		}
+		var commands patches
+		for _, c := range unmarsheldBody {
+			commands = append(commands, c)
+		}
+		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands})
+		if !attempted && err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
 		w.WriteHeader(http.StatusOK)
+
+		var message string
+		if err != nil {
+			message = err.Error()
+		} else {
+			message = "Patches Applied"
+		}
+
+		ret, err := json.Marshal(struct {
+			Uri         string `json:"uri"`
+			PatchFailed bool   `json:"patchFailed"`
+			Message     string `json:"message"`
+		}{Uri: r.URL.Path, PatchFailed: err != nil, Message: message})
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		// send the response (setting the correct headers)
+		w.Header().Add("Location", r.URL.Path)
+		w.Write(ret)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
