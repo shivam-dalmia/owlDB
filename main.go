@@ -51,9 +51,9 @@ func main() {
 	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
 	flag.Parse()
 	port = *pFlag
-	jsonSchema.NewSchema(sFlag)
+	schema := jsonSchema.NewSchema(*sFlag)
 
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
+	server.Handler = httpHandlers.NewOwlDBRouter(schema, PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'

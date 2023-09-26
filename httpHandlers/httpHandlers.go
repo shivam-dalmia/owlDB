@@ -10,6 +10,8 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
+	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 // # Types
@@ -45,6 +47,7 @@ func (d putDoc) GetUser() string {
 
 // An owlDBRouter has a serveHTTP method and routes each request to the correct handlers
 type owlDBRouter struct {
+	schema         *jsonschema.Schema             // contains the compiled schema passed in as a CLI
 	parser         PathParser                     // the router method needs a way to parse paths into tokens
 	systemAccessor ISystemAccessor.SystemAccessor // provides safe concurrent access to the underlying data structures used for storage
 }
@@ -52,8 +55,8 @@ type owlDBRouter struct {
 // NewOwlDBRouter constructs an owlDBRouter with the injected dependencies
 // - parser accepts an interface that can parse a path string into a list of tokens
 // - sa is an interface that provides concurrent access to an underlying storage system
-func NewOwlDBRouter(parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux *owlDBRouter) {
-	oMux = &owlDBRouter{parser, sa}
+func NewOwlDBRouter(schema *jsonschema.Schema, parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux *owlDBRouter) {
+	oMux = &owlDBRouter{schema, parser, sa}
 	return
 }
 
@@ -223,6 +226,22 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 	case http.MethodPut:
 		// This command requires us to get more than the request path
 		body, _ := io.ReadAll(r.Body)
+
+		// Validate document contents against JSON schema
+		valid, err := jsonSchema.ValidateDocument(o.schema, body)
+		if err != nil {
+			slog.Error(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+		if !valid {
+			slog.Error("Document does not confrom to the JSON schema")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+
 		// ask the concurrent system accessor to create/replace our document
 		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user"})
 		if err != nil {
