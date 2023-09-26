@@ -1,3 +1,5 @@
+// This package provides functionality to parse and check
+// the validity of a string containing a patht to the database.
 package pathparsing
 
 import (
@@ -6,6 +8,9 @@ import (
 	"strings"
 )
 
+// ParsePath returns a slice containing the parsed path.
+// Returns an error if the input sting is invalid based on the given
+// validity conditions.
 func ParsePath(pathname string) ([]string, error) {
 	pathname = strings.Replace(pathname, "/", "", 1)
 	slicedpath := strings.Split(pathname, "/")
