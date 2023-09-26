@@ -293,14 +293,35 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		for _, c := range unmarsheldBody {
 			commands = append(commands, c)
 		}
-		_, err = o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands})
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
+		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands})
+		if !attempted && err != nil {
+			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())
 			w.Write(errStr)
 			break
 		}
 		w.WriteHeader(http.StatusOK)
+
+		var message string
+		if err != nil {
+			message = err.Error()
+		} else {
+			message = "Patches Applied"
+		}
+
+		ret, err := json.Marshal(struct {
+			Uri         string `json:"uri"`
+			PatchFailed bool   `json:"patchFailed"`
+			Message     string `json:"message"`
+		}{Uri: r.URL.Path, PatchFailed: err != nil, Message: message})
+		if err != nil {
+			slog.Error("This should not have happened")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		// send the response (setting the correct headers)
+		w.Header().Add("Location", r.URL.Path)
+		w.Write(ret)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}

@@ -57,9 +57,9 @@ func (s databaseSystemAccessor) GetDocumentCommand(path ISystemAccessor.GetPathe
 	return
 }
 
-func (s databaseSystemAccessor) PatchDocumentCommand(command ISystemAccessor.PatchDocumentCommand) (a any, err error) {
+func (s databaseSystemAccessor) PatchDocumentCommand(command ISystemAccessor.PatchDocumentCommand) (attempted bool, err error) {
 	s.doPatchDocumentCommand <- command
-	err, a = <-s.errchan, <-s.databaseResponse
+	err, attempted = <-s.errchan, (<-s.databaseResponse).(bool)
 	return
 }
 
@@ -140,12 +140,14 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				var err error
 				if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
 					errchan <- err
-					status <- nil
+					status <- false
 					continue currentCommand
 				}
 				var udoc any
 				if err = json.Unmarshal(doc.GetContents(), &udoc); err != nil {
 					slog.Error("unable to unmarshal data", "error", err)
+					errchan <- err
+					status <- false
 					continue currentCommand
 				}
 				patches := command.GetPatchCommands()
@@ -153,25 +155,25 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 					patcher, err := NewJsonPatcher(patch)
 					if err != nil {
 						errchan <- err
-						status <- nil
+						status <- true
 						continue currentCommand
 					}
 					udoc, err = patcher.Patch(udoc)
 					if err != nil {
 						errchan <- err
-						status <- nil
+						status <- true
 						continue currentCommand
 					}
 				}
 				newContents, err := json.Marshal(udoc)
 				if err != nil {
 					errchan <- err
-					status <- nil
+					status <- true
 					continue currentCommand
 				}
 				doc.SetContents(newContents, "test user")
 				errchan <- nil
-				status <- doc
+				status <- true
 			}
 		}
 	}()

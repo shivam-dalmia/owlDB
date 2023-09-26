@@ -199,7 +199,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db11", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db11\"}")},
 				{"/v1/db11/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db11/doc\"}")},
-				{"/v1/db11/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("")},
+				{"/v1/db11/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db11/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db11/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":1,\"key\":\"value\"}")},
 			},
 		},
@@ -207,7 +207,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db15", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db15\"}")},
 				{"/v1/db15/doc", "PUT", "{\"a\":[]}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db15/doc\"}")},
-				{"/v1/db15/doc", "PATCH", "[{\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("")},
+				{"/v1/db15/doc", "PATCH", "[{\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db15/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db15/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":[1]}")},
 			},
 		},
@@ -215,7 +215,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db16", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db16\"}")},
 				{"/v1/db16/doc", "PUT", "{\"a\":[1]}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db16/doc\"}")},
-				{"/v1/db16/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("")},
+				{"/v1/db16/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db16/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db16/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":[]}")},
 			},
 		},
@@ -223,15 +223,15 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db17", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db17\"}")},
 				{"/v1/db17/doc", "PUT", "{\"a\":\"[1]\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db17/doc\"}")},
-				{"/v1/db17/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusBadRequest, compareBytes("\"string is not a collection\"")},
+				{"/v1/db17/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db17/doc\",\"patchFailed\":true,\"message\":\"string is not a collection\"}")},
 			},
 		},
 		{name: "Patch a document with many ObjectAdds",
 			commands: []testCommand{
 				{"/v1/db12", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db12\"}")},
 				{"/v1/db12/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db12/doc\"}")},
-				{"/v1/db12/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}, {\"op\": \"ObjectAdd\",\"path\": \"/b\",\"value\": 2}, {\"op\": \"ObjectAdd\",\"path\": \"/c\",\"value\": {\"obj\":1}}]", http.StatusOK, compareBytes("")},
-				{"/v1/db12/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/c/new\",\"value\": \"new\"}]", http.StatusOK, compareBytes("")},
+				{"/v1/db12/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}, {\"op\": \"ObjectAdd\",\"path\": \"/b\",\"value\": 2}, {\"op\": \"ObjectAdd\",\"path\": \"/c\",\"value\": {\"obj\":1}}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db12/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
+				{"/v1/db12/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/c/new\",\"value\": \"new\"}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db12/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db12/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":1,\"b\":2,\"c\":{\"new\":\"new\",\"obj\":1},\"key\":\"value\"}")},
 			},
 		},
@@ -239,7 +239,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db18", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db18\"}")},
 				{"/v1/db18/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db18/doc\"}")},
-				{"/v1/db18/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": []}, {\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": 2}]", http.StatusOK, compareBytes("")},
+				{"/v1/db18/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": []}, {\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": 2}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db18/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db18/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":[2],\"key\":\"value\"}")},
 			},
 		},
@@ -247,7 +247,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db19", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db19\"}")},
 				{"/v1/db19/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db19/doc\"}")},
-				{"/v1/db19/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": []}, {\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": {}}, {\"op\": \"ObjectAdd\",\"path\": \"/a/0/b\",\"value\": 1}]", http.StatusOK, compareBytes("")},
+				{"/v1/db19/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": []}, {\"op\": \"ArrayAdd\",\"path\": \"/a\",\"value\": {}}, {\"op\": \"ObjectAdd\",\"path\": \"/a/0/b\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db19/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/db19/doc", "GET", "", http.StatusOK, compareDocs("doc", "{\"a\":[{\"b\":1}],\"key\":\"value\"}")},
 			},
 		},
@@ -258,11 +258,22 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db13/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": }]", http.StatusBadRequest, compareBytes("\"Malformed Request\"")},
 			},
 		},
-		{name: "Patch a document bad path",
+		{name: "Patch a document bad json pointer",
 			commands: []testCommand{
 				{"/v1/db14", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db14\"}")},
 				{"/v1/db14/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db14/doc\"}")},
-				{"/v1/db14/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a/b\",\"value\": 1}]", http.StatusBadRequest, compareBytes("\"key a not in map\"")},
+				{"/v1/db14/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a/b\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db14/doc\",\"patchFailed\":true,\"message\":\"key a not in map\"}")},
+			},
+		},
+		{name: "Patch a document that dosen't exist",
+			commands: []testCommand{
+				{"/v1/db20", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db20\"}")},
+				{"/v1/db20/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"document does not exist\"")},
+			},
+		},
+		{name: "Patch a document in a nonexistent database",
+			commands: []testCommand{
+				{"/v1/db21/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"database does not exist\"")},
 			},
 		},
 	}

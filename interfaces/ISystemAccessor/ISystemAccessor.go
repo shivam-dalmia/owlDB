@@ -43,5 +43,5 @@ type SystemAccessor interface {
 	GetDatabaseCommand(path GetPather) (docs []IDocument.IDocument, err error)
 	PutDocumentCommand(command PutDocumentCommand) (doc bool, err error)
 	GetDocumentCommand(path GetPather) (doc IDocument.IDocument, err error)
-	PatchDocumentCommand(command PatchDocumentCommand) (any any, err error)
+	PatchDocumentCommand(command PatchDocumentCommand) (attempted bool, err error)
 }
