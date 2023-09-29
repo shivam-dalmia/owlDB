@@ -93,7 +93,7 @@ func TestNewSchema(t *testing.T) {
 }
 
 func TestBadPathSchema(t *testing.T) {
-	_, err := jsonSchema.NewSchema("./schemas/schema1.json")
+	_, err := jsonSchema.NewSchema("./schema/schema1.json")
 	if err == nil {
 		t.Error(err)
 	}

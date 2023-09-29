@@ -18,7 +18,6 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
-	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 type PathParserFunc func(pathname string) ([]string, error)
@@ -40,7 +39,7 @@ func MakeDocument(path string, contents []byte, user string) IDocument.IDocument
 	return &doc
 }
 
-func serve(schema *jsonschema.Schema, port int) (server http.Server) {
+func serve(schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
 	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(schema, DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 

@@ -8,8 +8,6 @@ import (
 	"sync"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
-	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 // Interface that contains the ability to create new documents
@@ -17,15 +15,19 @@ type IDocumentFactory interface {
 	NewDocument(string, []byte, string) IDocument.IDocument
 }
 
+type schemaValidator interface {
+	ValidateDocument(data []byte) (bool, error)
+}
+
 // Concrete implementation of the overarching system
 type System struct {
 	databases sync.Map /*[string]*database*/
 	fac       IDocumentFactory
-	schema    *jsonschema.Schema
+	schema    schemaValidator
 }
 
 // System constructor
-func NewSystem(schema *jsonschema.Schema, fac IDocumentFactory) *System {
+func NewSystem(schema schemaValidator, fac IDocumentFactory) *System {
 	s := System{fac: fac, schema: schema}
 	return &s
 }
@@ -52,11 +54,11 @@ func (s *System) GetDatabase(name string) (*Database, error) {
 type Database struct {
 	documents sync.Map /*[string]IDocument*/
 	fac       IDocumentFactory
-	schema    *jsonschema.Schema
+	schema    schemaValidator
 }
 
 // Database constructor
-func NewDatabase(schema *jsonschema.Schema, fac IDocumentFactory) *Database {
+func NewDatabase(schema schemaValidator, fac IDocumentFactory) *Database {
 	d := Database{fac: fac, schema: schema}
 	return &d
 }
@@ -64,7 +66,7 @@ func NewDatabase(schema *jsonschema.Schema, fac IDocumentFactory) *Database {
 // Creates a new document and adds it to the database
 func (d *Database) AddDocument(path string, name string, contents []byte, user string) (bool, error) {
 	// Validate document contents against JSON schema
-	valid, err := jsonSchema.ValidateDocument(d.schema, contents)
+	valid, err := d.schema.ValidateDocument(contents)
 	if err != nil {
 		slog.Error(err.Error())
 	}
