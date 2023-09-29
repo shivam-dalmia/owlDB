@@ -13,10 +13,12 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
+	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 type PathParserFunc func(pathname string) ([]string, error)
@@ -38,8 +40,8 @@ func MakeDocument(path string, contents []byte, user string) IDocument.IDocument
 	return &doc
 }
 
-func serve(port int) (server http.Server) {
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
+func serve(schema *jsonschema.Schema, port int) (server http.Server) {
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(schema, DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
@@ -197,7 +199,9 @@ func TestHttpSequences(t *testing.T) {
 		},
 	}
 	port := 8080
-	server := serve(port)
+	schemaFileName := "./schemaEmpty.json"
+	schema, _ := jsonSchema.NewSchema(schemaFileName)
+	server := serve(schema, port)
 	defer server.Close()
 
 	for _, ltt := range tests {

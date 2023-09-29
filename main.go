@@ -45,15 +45,20 @@ func main() {
 	var port int
 	var err error
 	// Your code goes here.
+	var schemaFileName string
 
 	var pFlag = flag.Int("p", 3318, "port to listen on")
-	var sFlag = flag.String("s", "", "JSON schema file that must be used to validate all documents in the database")
+	flag.StringVar(&schemaFileName, "s", "", "JSON schema file that must be used to validate all documents in the database")
 	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
 	flag.Parse()
-	port = *pFlag
-	schema := jsonSchema.NewSchema(*sFlag)
 
-	server.Handler = httpHandlers.NewOwlDBRouter(schema, PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
+	port = *pFlag
+	schema, err := jsonSchema.NewSchema(schemaFileName)
+	if err != nil {
+		slog.Error(err.Error())
+	}
+
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(schema, DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'
