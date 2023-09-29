@@ -4,6 +4,7 @@ package owlDB
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
@@ -14,15 +15,20 @@ type IDocumentFactory interface {
 	NewDocument(string, []byte, string) IDocument.IDocument
 }
 
+type schemaValidator interface {
+	ValidateDocument(data []byte) (bool, error)
+}
+
 // Concrete implementation of the overarching system
 type System struct {
 	databases sync.Map /*[string]*database*/
 	fac       IDocumentFactory
+	schema    schemaValidator
 }
 
 // System constructor
-func NewSystem(fac IDocumentFactory) *System {
-	s := System{fac: fac}
+func NewSystem(schema schemaValidator, fac IDocumentFactory) *System {
+	s := System{fac: fac, schema: schema}
 	return &s
 }
 
@@ -31,7 +37,7 @@ func (s *System) CreateDatabase(name string) error {
 	if _, ok := s.databases.Load(name); ok {
 		return fmt.Errorf("unable to create database, %s already exists", name)
 	}
-	s.databases.Store(name, NewDatabase(s.fac))
+	s.databases.Store(name, NewDatabase(s.schema, s.fac))
 	return nil
 }
 
@@ -48,24 +54,35 @@ func (s *System) GetDatabase(name string) (*Database, error) {
 type Database struct {
 	documents sync.Map /*[string]IDocument*/
 	fac       IDocumentFactory
+	schema    schemaValidator
 }
 
 // Database constructor
-func NewDatabase(fac IDocumentFactory) *Database {
-	d := Database{fac: fac}
+func NewDatabase(schema schemaValidator, fac IDocumentFactory) *Database {
+	d := Database{fac: fac, schema: schema}
 	return &d
 }
 
 // Creates a new document and adds it to the database
-func (d *Database) AddDocument(path string, name string, contents []byte, user string) (replaced bool) {
+func (d *Database) AddDocument(path string, name string, contents []byte, user string) (bool, error) {
+	// Validate document contents against JSON schema
+	valid, err := d.schema.ValidateDocument(contents)
+	if err != nil {
+		slog.Error(err.Error())
+	}
+	if !valid {
+		slog.Error("Document does not confrom to the JSON schema")
+		return false, errors.New("document does not confrom to the JSON schema")
+	}
+
 	doc := d.fac.NewDocument(path, contents, user)
 
-	replaced = false
+	replaced := false
 	if _, ok := d.documents.Load(name); ok {
 		replaced = true
 	}
 	d.documents.Store(name, doc)
-	return
+	return replaced, nil
 }
 
 // Initializes an empty document
@@ -77,7 +94,7 @@ func (s *System) EmptyDoc() IDocument.IDocument {
 func (d *Database) GetDocument(name string) (IDocument.IDocument, error) {
 	value, ok := d.documents.Load(name)
 	if !ok {
-		return d.fac.NewDocument("", []byte(""), ""), errors.New("database not found")
+		return d.fac.NewDocument("", []byte("{}"), ""), errors.New("database not found")
 	}
 	return value.(IDocument.IDocument), nil
 }

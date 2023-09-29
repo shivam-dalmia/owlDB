@@ -120,8 +120,8 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				path = path[1:]
 				name := path[0]
 
-				replaced := dat.AddDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser())
-				errchan <- nil
+				replaced, err := dat.AddDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser())
+				errchan <- err
 				status <- replaced
 			case command := <-doGetDocumentCommand:
 				path := command.GetPath()
