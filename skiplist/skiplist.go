@@ -351,11 +351,10 @@ func (s *SkipList[K, V]) newNode(key K, value V, topLevel int) *node[K, V] {
 }
 
 func (s *SkipList[K, V]) randomLevelGenerator() int {
-
 	level := 0
 	for {
 		chance := rand.Float64()
-		if chance < 0.4 {
+		if chance < 0.5 {
 			level += 1
 			if level == s.head.topLevel {
 				return level
