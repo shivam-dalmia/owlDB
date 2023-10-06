@@ -3,7 +3,6 @@ package owlDB
 import (
 	"fmt"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 )
 
@@ -33,7 +32,7 @@ func acceptPathFollower[T any](value any, path []string, visitor pathFollowerVis
 
 type FollowPathToDocument struct{} /* implements owlDB.PathFollowerVisitor[document.Document]*/
 
-func (f FollowPathToDocument) system(system *System, path []string) (IDocument.IDocument, error) {
+func (f FollowPathToDocument) system(system *System, path []string) (*document.Document, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("database does not exist")
 	}
@@ -43,10 +42,10 @@ func (f FollowPathToDocument) system(system *System, path []string) (IDocument.I
 		return nil, fmt.Errorf("database does not exist")
 	}
 
-	return acceptPathFollower[IDocument.IDocument](next, path[1:], f)
+	return acceptPathFollower[*document.Document](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) database(database *Database, path []string) (IDocument.IDocument, error) {
+func (f FollowPathToDocument) database(database *Database, path []string) (*document.Document, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("document does not exist")
 	}
@@ -55,10 +54,10 @@ func (f FollowPathToDocument) database(database *Database, path []string) (IDocu
 	if err != nil {
 		return nil, fmt.Errorf("document does not exist")
 	}
-	return acceptPathFollower[IDocument.IDocument](next, path[1:], f)
+	return acceptPathFollower[*document.Document](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) document(doc *document.Document, path []string) (IDocument.IDocument, error) {
+func (f FollowPathToDocument) document(doc *document.Document, path []string) (*document.Document, error) {
 	if len(path) == 0 {
 		return doc, nil
 	}
@@ -68,10 +67,10 @@ func (f FollowPathToDocument) document(doc *document.Document, path []string) (I
 		return nil, fmt.Errorf("didnt find %s", path[0])
 	}
 
-	return acceptPathFollower[IDocument.IDocument](next, path[1:], f)
+	return acceptPathFollower[*document.Document](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) collection(collection *document.Collection, path []string) (IDocument.IDocument, error) {
+func (f FollowPathToDocument) collection(collection *document.Collection, path []string) (*document.Document, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("document does not exist")
 	}
@@ -81,9 +80,66 @@ func (f FollowPathToDocument) collection(collection *document.Collection, path [
 		return nil, fmt.Errorf("document does not exist")
 	}
 
-	return acceptPathFollower[IDocument.IDocument](next, path[1:], f)
+	return acceptPathFollower[*document.Document](next, path[1:], f)
 }
 
-func (s *System) FollowPathToDocument(path []string) (IDocument.IDocument, error) {
-	return acceptPathFollower[IDocument.IDocument](s, path, FollowPathToDocument{})
+func (s *System) FollowPathToDocument(path []string) (*document.Document, error) {
+	return acceptPathFollower[*document.Document](s, path, FollowPathToDocument{})
+}
+
+type FollowPathToCollection struct{} /* implements owlDB.PathFollowerVisitor[document.Document]*/
+
+func (f FollowPathToCollection) system(system *System, path []string) (*document.Collection, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("database does not exist")
+	}
+	next, err := system.GetDatabase(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("database does not exist")
+	}
+
+	return acceptPathFollower[*document.Collection](next, path[1:], f)
+}
+
+func (f FollowPathToCollection) database(database *Database, path []string) (*document.Collection, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("document does not exist")
+	}
+	next, err := database.GetDocument(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("document does not exist")
+	}
+	return acceptPathFollower[*document.Collection](next, path[1:], f)
+}
+
+func (f FollowPathToCollection) document(doc *document.Document, path []string) (*document.Collection, error) {
+	if len(path) == 0 {
+		return nil, fmt.Errorf("collection does not exist")
+	}
+	next, err := doc.GetCollection(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("collection does not exist")
+	}
+
+	return acceptPathFollower[*document.Collection](next, path[1:], f)
+}
+
+func (f FollowPathToCollection) collection(collection *document.Collection, path []string) (*document.Collection, error) {
+	if len(path) == 0 {
+		return collection, nil
+	}
+	next, err := collection.GetDocument(path[0])
+
+	if err != nil {
+		return nil, fmt.Errorf("document does not exist")
+	}
+
+	return acceptPathFollower[*document.Collection](next, path[1:], f)
+}
+
+func (s *System) FollowPathToCollection(path []string) (*document.Collection, error) {
+	return acceptPathFollower[*document.Collection](s, path, FollowPathToCollection{})
 }

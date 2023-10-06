@@ -1,7 +1,9 @@
 package ISystemAccessor
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 )
@@ -19,9 +21,12 @@ const (
 type GetPather interface {
 	GetPath() []string
 }
-type CreateDatabaseCommand GetPather
-type GetDatabaseCommand GetPather
-type GetDocumentCommand GetPather
+
+type GetCollectionCommand interface {
+	GetPather
+	GetInterval() Interval
+}
+
 type PutDocumentCommand interface {
 	GetPather
 	GetContents() json.RawMessage
@@ -36,12 +41,28 @@ type PatchDocumentCommand interface {
 	GetPather
 	GetPatchCommands() []PatchCommand
 }
+type SseContext interface {
+	http.ResponseWriter
+	http.Flusher
+	context.Context
+}
+
+type Interval struct {
+	L, R string
+}
 
 // a system accessor provides safe, concurrent access to the underlying data system
 type SystemAccessor interface {
 	CreateDatabaseCommand(path GetPather) (err error)
-	GetDatabaseCommand(path GetPather) (docs []IDocument.IDocument, err error)
-	PutDocumentCommand(command PutDocumentCommand) (doc bool, err error)
-	GetDocumentCommand(path GetPather) (doc IDocument.IDocument, err error)
+	CreateCollectionCommand(path GetPather) (err error)
+	DeleteDatabaseCommand(path GetPather) (err error)
+	DeleteCollectionCommand(path GetPather) (err error)
+	GetDatabaseCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []IDocument.IDocument, err error)
+	GetCollectionCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []IDocument.IDocument, err error)
+	PutDocumentCommand(command PutDocumentCommand) (replaced bool, err error)
+	DeleteDocumentCommand(path GetPather) (err error)
+	GetDocumentCommand(path GetPather, subscribe bool, stream SseContext) (doc IDocument.IDocument, err error)
 	PatchDocumentCommand(command PatchDocumentCommand) (attempted bool, err error)
+	PostCollectionCommand(command PutDocumentCommand) (name string, err error)
+	PostDatabaseCommand(command PutDocumentCommand) (name string, err error)
 }
