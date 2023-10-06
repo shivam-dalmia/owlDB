@@ -67,7 +67,7 @@ func main() {
 	if err != nil {
 		slog.Error(err.Error())
 	}
-	systemSkipList := skiplist.New[string, owlDB.Database]()
+	systemSkipList := skiplist.New[string, *owlDB.Database]()
 	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
 		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
