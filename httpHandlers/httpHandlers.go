@@ -480,6 +480,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 	case http.MethodPut:
 		// This command requires us to get more than the request path
 		body, _ := io.ReadAll(r.Body)
+
 		// ask the concurrent system accessor to create/replace our document
 		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user"})
 		if err != nil {

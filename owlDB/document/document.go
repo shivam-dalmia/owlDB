@@ -14,6 +14,8 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/concurrentList"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 type DocumentFactoryFunc func(string, []byte, string, SendUpdateStatuser) IDocument.IDocument
@@ -81,7 +83,7 @@ type Document struct {
 	relativePath string
 	metadata     IDocument.Metadata
 	contents     json.RawMessage
-	collections  sync.Map /*[string]*collection*/
+	collections  concurrentList.SkipList[string, Collection]
 	subscriber   SseSender
 	parent       SendUpdateStatuser
 	sync.RWMutex
@@ -132,6 +134,14 @@ func (d *Document) GetMeta() IDocument.Metadata {
 	return d.metadata
 }
 
+// sets the document's metadata
+func (d *Document) SetInitialMeta(user string) {
+	d.metadata.CreatedBy = user
+	d.metadata.CreatedAt = time.Now().UnixMilli()
+	d.metadata.LastModifiedBy = user
+	d.metadata.LastModifiedAt = time.Now().UnixMilli()
+}
+
 // sets the contents stored in the document
 func (d *Document) SetContents(contents []byte, user string) {
 	d.Lock()
@@ -172,32 +182,32 @@ func (d *Document) SetRelativePath(path string, user string) {
 
 	d.relativePath = path
 }
+
+func (d *Document) SetCollections(skipList concurrentList.SkipList[string, Collection]) {
+	d.collections = skipList
+}
+
 func (d *Document) GetCollection(name string) (*Collection, error) {
-	value, ok := d.collections.Load(name)
-	if !ok {
+	value, exists := d.collections.Find(name)
+	if !exists {
 		return nil, errors.New("collection not found")
 	}
-	return value.(*Collection), nil
+	return &value, nil
 }
 
-func (d *Document) CreateCollection(name string) error {
-	if _, ok := d.collections.Load(name); ok {
-		return fmt.Errorf("unable to create collection, %s already exists", name)
+func (d *Document) CreateCollection(name string) (bool, error) {
+	check := func(name string, currValue Collection, exists bool) (Collection, error) {
+		if exists {
+			return Collection{}, fmt.Errorf("unable to create database, %s already exists", name)
+		} else {
+			return Collection{skiplist.New[string, IDocument.IDocument]()}, nil
+		}
 	}
-	d.collections.Store(name, &Collection{fac: DocumentFactoryFunc(MakeDocument), subscriber: NoSubscriber{}})
-	return nil
-}
-
-func (d *Document) DeleteCollection(name string) error {
-	_, waspresent := d.collections.LoadAndDelete(name)
-	if !waspresent {
-		return fmt.Errorf("unable to remove collection, %s not found", name)
-	}
-	return nil
+	return d.collections.Upsert(name, check)
 }
 
 type Collection struct {
-	documents  sync.Map /*[string]*document*/
+	documents  concurrentList.SkipList[string, IDocument.IDocument]
 	fac        IDocumentFactory
 	subscriber SseSender
 	interval   ISystemAccessor.Interval
@@ -232,11 +242,70 @@ func (c *Collection) DeleteDocument(name string) error {
 }
 
 func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
-	value, ok := c.documents.Load(name)
-	if !ok {
-		return nil, errors.New("database not found")
+	value, exists := c.documents.Find(name)
+	if !exists {
+		return nil, errors.New("document not found")
 	}
-	return value.(IDocument.IDocument), nil
+	return value, nil
+}
+
+// Retrieves all the documents of the database
+func (c *Collection) GetAllDocumentsInInterval(interval ISystemAccessor.Interval) ([]IDocument.IDocument, error) {
+	var docs []IDocument.IDocument
+	c.documents.Range(func(key any, value any) bool {
+		Kstr := key.(string)
+		if (interval.L != "" && Kstr < interval.L) || (interval.R != "" && Kstr > interval.R) {
+			return true
+		}
+
+		v := value.(IDocument.IDocument)
+		docs = append(docs, v)
+		return true
+	})
+
+	return docs, nil
+}
+
+func (c *Collection) NumDocs() int {
+	i := 0
+	c.documents.Range(func(key any, value any) bool {
+		i += 1
+		return true
+	})
+	return i
+}
+
+func (c *Collection) SendUpdateStatus() {
+	docs, _ := c.GetAllDocumentsInInterval(c.interval)
+	for _, d := range docs {
+		ret, err := json.Marshal(struct {
+			Path string             `json:"path"`
+			Doc  json.RawMessage    `json:"doc"`
+			Meta IDocument.Metadata `json:"meta"`
+		}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
+		if err != nil {
+			slog.Error(err.Error())
+			return
+		}
+		c.subscriber.SseSend("update", ret)
+	}
+}
+
+func (c *Collection) Subscribe(subscriber SseContext, interval ISystemAccessor.Interval) {
+	sub := Sub{subscriber}
+	c.subscriber = sub
+	c.interval = interval
+	go func() {
+		<-subscriber.Done()
+		select {
+		case <-c.subscriber.Context().Done():
+			c.subscriber = NoSubscriber{}
+			c.interval = ISystemAccessor.Interval{}
+		default:
+			return
+		}
+
+	}()
 }
 
 // Retrieves all the documents of the database

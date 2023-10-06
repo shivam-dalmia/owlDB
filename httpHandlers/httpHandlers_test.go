@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 type PathParserFunc func(pathname string) ([]string, error)
@@ -28,7 +30,7 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 	return p(pathname)
 }
 
-func serve(port int) (server http.Server) {
+func serve(skipList *skiplist.SkipList[string, owlDB.Database], schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
 	logOpts := &slog.HandlerOptions{
 		Level:     slog.LevelError,
 		AddSource: true,
@@ -37,7 +39,7 @@ func serve(port int) (server http.Server) {
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
 
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(document.DocumentFactoryFunc(document.MakeDocument))))
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
@@ -465,7 +467,10 @@ func TestHttpSequences(t *testing.T) {
 		},
 	}
 	port := 8080
-	server := serve(port)
+	schemaFileName := "./schemaEmpty.json"
+	schema, _ := jsonSchema.NewSchema(schemaFileName)
+	skipList := skiplist.New[string, owlDB.Database]()
+	server := serve(skipList, schema, port)
 	defer server.Close()
 
 	for _, ltt := range tests {

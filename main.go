@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
@@ -23,6 +24,19 @@ type PathParserFunc func(pathname string) ([]string, error)
 
 func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 	return p(pathname)
+}
+
+type DocumentFactoryFunc func(string, []byte, string) IDocument.IDocument
+
+func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string) IDocument.IDocument {
+	return d(path, contents, user)
+}
+
+func MakeDocument(path string, contents []byte, user string) IDocument.IDocument {
+	var doc document.Document
+	doc.SetContents(contents, user)
+	doc.SetRelativePath(path, user)
+	return &doc
 }
 
 func main() {
@@ -38,16 +52,19 @@ func main() {
 	var port int
 	var err error
 	// Your code goes here.
+	var schemaFileName string
+
 	var pFlag = flag.Int("p", 3318, "port to listen on")
-	var sFlag = flag.String("s", "", "JSON schema file that must be used to validate all documents in the database")
+	flag.StringVar(&schemaFileName, "s", "", "JSON schema file that must be used to validate all documents in the database")
 	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
 	flag.Parse()
+
 	port = *pFlag
 	if *sFlag == "" {
 		slog.Error("required to give a JSON schema file using flag -s")
 		return
 	}
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(document.DocumentFactoryFunc(document.MakeDocument))))
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'

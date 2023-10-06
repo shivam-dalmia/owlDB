@@ -20,4 +20,5 @@ type IDocument interface {
 	SetContents([]byte, string)
 	Delete()
 	SendUpdateStatus()
+	SetInitialMeta(string)
 }
