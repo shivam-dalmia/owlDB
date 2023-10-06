@@ -18,16 +18,22 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
-type DocumentFactoryFunc func(string, []byte, string, SendUpdateStatuser) IDocument.IDocument
-
-func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string, parent SendUpdateStatuser) IDocument.IDocument {
-	return d(path, contents, user, parent)
+type SchemaValidator interface {
+	ValidateDocument(data []byte) (bool, error)
 }
 
-func MakeDocument(path string, contents []byte, user string, parent SendUpdateStatuser) IDocument.IDocument {
+type DocumentFactoryFunc func(string, []byte, string, SendUpdateStatuser, SchemaValidator) IDocument.IDocument
+
+func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string, parent SendUpdateStatuser, schema SchemaValidator) IDocument.IDocument {
+	return d(path, contents, user, parent, schema)
+}
+
+func MakeDocument(path string, contents []byte, user string, parent SendUpdateStatuser, schema SchemaValidator) IDocument.IDocument {
 	var doc Document
 	doc.subscriber = NoSubscriber{}
+	doc.schema = schema
 	doc.parent = parent
+	doc.collections = skiplist.New[string, *Collection]()
 	doc.SetRelativePath(path, user)
 	doc.SetContents(contents, user)
 	return &doc
@@ -35,7 +41,7 @@ func MakeDocument(path string, contents []byte, user string, parent SendUpdateSt
 
 // Interface that contains the ability to create new documents
 type IDocumentFactory interface {
-	NewDocument(string, []byte, string, SendUpdateStatuser) IDocument.IDocument
+	NewDocument(string, []byte, string, SendUpdateStatuser, SchemaValidator) IDocument.IDocument
 }
 
 type SendUpdateStatuser interface {
@@ -67,8 +73,6 @@ func (s Sub) SseSend(event string, data []byte) {
 	var evt bytes.Buffer
 	evt.WriteString(fmt.Sprintf("event: %s\ndata: %s\nid: %d\n\n", event, string(data), time.Now().UnixMilli()))
 
-	slog.Info("Sending sse")
-
 	// Send event
 	s.Ctx.Write(evt.Bytes())
 	s.Ctx.Flush()
@@ -83,9 +87,10 @@ type Document struct {
 	relativePath string
 	metadata     IDocument.Metadata
 	contents     json.RawMessage
-	collections  concurrentList.SkipList[string, Collection]
+	collections  concurrentList.SkipList[string, *Collection]
 	subscriber   SseSender
 	parent       SendUpdateStatuser
+	schema       SchemaValidator
 	sync.RWMutex
 }
 
@@ -166,7 +171,6 @@ func (d *Document) SendUpdateStatus() {
 		slog.Error(err.Error(), "contents", d.GetContents())
 		return
 	}
-	slog.Info("Updating", "doc", d.relativePath)
 	d.subscriber.SseSend("update", ret)
 }
 
@@ -183,7 +187,7 @@ func (d *Document) SetRelativePath(path string, user string) {
 	d.relativePath = path
 }
 
-func (d *Document) SetCollections(skipList concurrentList.SkipList[string, Collection]) {
+func (d *Document) SetCollections(skipList concurrentList.SkipList[string, *Collection]) {
 	d.collections = skipList
 }
 
@@ -192,18 +196,26 @@ func (d *Document) GetCollection(name string) (*Collection, error) {
 	if !exists {
 		return nil, errors.New("collection not found")
 	}
-	return &value, nil
+	return value, nil
 }
 
 func (d *Document) CreateCollection(name string) (bool, error) {
-	check := func(name string, currValue Collection, exists bool) (Collection, error) {
+	check := func(name string, currValue *Collection, exists bool) (*Collection, error) {
 		if exists {
-			return Collection{}, fmt.Errorf("unable to create database, %s already exists", name)
+			return &Collection{}, fmt.Errorf("unable to create collection, %s already exists", name)
 		} else {
-			return Collection{skiplist.New[string, IDocument.IDocument]()}, nil
+			return &Collection{skiplist.New[string, IDocument.IDocument](), DocumentFactoryFunc(MakeDocument), NoSubscriber{}, ISystemAccessor.Interval{}, d.schema}, nil
 		}
 	}
 	return d.collections.Upsert(name, check)
+}
+
+func (d *Document) DeleteCollection(name string) error {
+	_, waspresent := d.collections.Remove(name)
+	if !waspresent {
+		return fmt.Errorf("unable to remove document, %s not found", name)
+	}
+	return nil
 }
 
 type Collection struct {
@@ -211,29 +223,44 @@ type Collection struct {
 	fac        IDocumentFactory
 	subscriber SseSender
 	interval   ISystemAccessor.Interval
+	schema     SchemaValidator
 }
 
-func NewCollection(fac IDocumentFactory) *Collection {
-	d := Collection{fac: fac}
+func NewCollection(fac IDocumentFactory, schema SchemaValidator) *Collection {
+	d := Collection{fac: fac, schema: schema}
 	return &d
 }
 
-func (c *Collection) AddDocument(path string, name string, contents []byte, user string) (replaced bool) {
+func (c *Collection) AddDocument(path string, name string, contents []byte, user string) (replaced bool, err error) {
 
-	if adoc, ok := c.documents.Load(name); ok {
-		doc := adoc.(IDocument.IDocument)
-		replaced = true
-		doc.SetContents(contents, user)
-	} else {
-		doc := c.fac.NewDocument(path, contents, user, c)
-		replaced = false
-		c.documents.Store(name, doc)
+	// Validate document contents against JSON schema
+	valid, err := c.schema.ValidateDocument(contents)
+	if err != nil {
+		slog.Error(err.Error())
 	}
-	return
+	if !valid {
+		slog.Error("Document does not confrom to the JSON schema")
+		return false, errors.New("document does not confrom to the JSON schema")
+	}
+
+	check := func(name string, currValue IDocument.IDocument, exists bool) (IDocument.IDocument, error) {
+		if exists {
+			currValue.SetContents(contents, user)
+			return currValue, nil
+		} else {
+			return c.fac.NewDocument(path, contents, user, c, c.schema), nil
+		}
+	}
+
+	replaced, err = c.documents.Upsert(name, check)
+	if err != nil {
+		return false, err
+	}
+	return replaced, nil
 }
 
 func (c *Collection) DeleteDocument(name string) error {
-	doc, waspresent := c.documents.LoadAndDelete(name)
+	doc, waspresent := c.documents.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
@@ -251,90 +278,25 @@ func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
 
 // Retrieves all the documents of the database
 func (c *Collection) GetAllDocumentsInInterval(interval ISystemAccessor.Interval) ([]IDocument.IDocument, error) {
-	var docs []IDocument.IDocument
-	c.documents.Range(func(key any, value any) bool {
-		Kstr := key.(string)
-		if (interval.L != "" && Kstr < interval.L) || (interval.R != "" && Kstr > interval.R) {
-			return true
-		}
-
-		v := value.(IDocument.IDocument)
-		docs = append(docs, v)
-		return true
-	})
-
-	return docs, nil
-}
-
-func (c *Collection) NumDocs() int {
-	i := 0
-	c.documents.Range(func(key any, value any) bool {
-		i += 1
-		return true
-	})
-	return i
-}
-
-func (c *Collection) SendUpdateStatus() {
-	docs, _ := c.GetAllDocumentsInInterval(c.interval)
-	for _, d := range docs {
-		ret, err := json.Marshal(struct {
-			Path string             `json:"path"`
-			Doc  json.RawMessage    `json:"doc"`
-			Meta IDocument.Metadata `json:"meta"`
-		}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
-		if err != nil {
-			slog.Error(err.Error())
-			return
-		}
-		c.subscriber.SseSend("update", ret)
+	docsWithNames, err := c.documents.Query(context.Background(), interval.L, interval.R)
+	if err != nil {
+		return nil, err
 	}
-}
 
-func (c *Collection) Subscribe(subscriber SseContext, interval ISystemAccessor.Interval) {
-	sub := Sub{subscriber}
-	c.subscriber = sub
-	c.interval = interval
-	go func() {
-		<-subscriber.Done()
-		select {
-		case <-c.subscriber.Context().Done():
-			c.subscriber = NoSubscriber{}
-			c.interval = ISystemAccessor.Interval{}
-		default:
-			return
-		}
-
-	}()
-}
-
-// Retrieves all the documents of the database
-func (c *Collection) GetAllDocumentsInInterval(interval ISystemAccessor.Interval) ([]IDocument.IDocument, error) {
 	var docs []IDocument.IDocument
-	c.documents.Range(func(key any, value any) bool {
-		Kstr := key.(string)
-		if (interval.L != "" && Kstr < interval.L) || (interval.R != "" && Kstr > interval.R) {
-			return true
-		}
-
-		v := value.(IDocument.IDocument)
-		docs = append(docs, v)
-		return true
-	})
-
+	for doc := range docsWithNames {
+		docs = append(docs, docsWithNames[doc].Value)
+	}
 	return docs, nil
 }
 
 func (c *Collection) NumDocs() int {
-	i := 0
-	c.documents.Range(func(key any, value any) bool {
-		i += 1
-		return true
-	})
-	return i
+	docsWithNames, _ := c.documents.Query(context.Background(), "", "")
+	return len(docsWithNames)
 }
 
 func (c *Collection) SendUpdateStatus() {
+
 	docs, _ := c.GetAllDocumentsInInterval(c.interval)
 	for _, d := range docs {
 		ret, err := json.Marshal(struct {

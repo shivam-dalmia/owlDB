@@ -14,7 +14,7 @@ import (
 )
 
 type AddDocumenter interface {
-	AddDocument(path string, name string, contents []byte, user string) (replaced bool)
+	AddDocument(path string, name string, contents []byte, user string) (replaced bool, err error)
 }
 type DeleteDocumenter interface {
 	DeleteDocument(path string) error
@@ -237,7 +237,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 					status <- nil
 					continue currentCommand
 				}
-				err = doc.CreateCollection(path[len(path)-1])
+				_, err = doc.CreateCollection(path[len(path)-1])
 				if err != nil {
 					errchan <- err
 				} else {

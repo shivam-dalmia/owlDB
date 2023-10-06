@@ -14,10 +14,12 @@ import (
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 type PathParserFunc func(pathname string) ([]string, error)
@@ -60,11 +62,14 @@ func main() {
 	flag.Parse()
 
 	port = *pFlag
-	if *sFlag == "" {
-		slog.Error("required to give a JSON schema file using flag -s")
-		return
+
+	schema, err := jsonSchema.NewSchema(schemaFileName)
+	if err != nil {
+		slog.Error(err.Error())
 	}
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(DocumentFactoryFunc(MakeDocument))))
+	systemSkipList := skiplist.New[string, owlDB.Database]()
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
+		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'

@@ -24,6 +24,7 @@ type node[K cmp.Ordered, V any] struct {
 
 type SkipList[K cmp.Ordered, V any] struct {
 	head      *node[K, V]
+	tail      *node[K, V]
 	timeStamp atomic.Int64
 }
 
@@ -46,7 +47,7 @@ func New[K cmp.Ordered, V any]() *SkipList[K, V] {
 	head.fullyLinked.Store(true)
 	tail.fullyLinked.Store(true)
 
-	return &SkipList[K, V]{head: head}
+	return &SkipList[K, V]{head: head, tail: tail}
 }
 
 func (s *SkipList[K, V]) Find(key K) (V, bool) {
@@ -190,6 +191,11 @@ func (s *SkipList[K, V]) Remove(key K) (removedValue V, removed bool) {
 func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurrentList.Pair[K, V], error) {
 	for {
 		oldTimeStamp := s.timeStamp.Load()
+
+		if start == *new(K) {
+			start = s.head.next[0].Load().key
+		}
+
 		levelFound, _, succs := s.find(start)
 		var currNode *node[K, V]
 		if levelFound == -1 {
@@ -199,7 +205,7 @@ func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurren
 		}
 
 		output := make([]concurrentList.Pair[K, V], 0)
-		for currNode.key < end || currNode.key != *new(K) {
+		for (end == *new(K) || currNode.key <= end) && currNode.key != *new(K) {
 			output = append(output, concurrentList.Pair[K, V]{Key: currNode.key, Value: currNode.value})
 			currNode = currNode.next[0].Load()
 		}
@@ -208,6 +214,7 @@ func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurren
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		default:
+
 			if oldTimeStamp == s.timeStamp.Load() {
 				return output, nil
 			}

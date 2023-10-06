@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math/rand"
 	"net/http"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -30,14 +29,14 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 	return p(pathname)
 }
 
-func serve(skipList *skiplist.SkipList[string, owlDB.Database], schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
-	logOpts := &slog.HandlerOptions{
-		Level:     slog.LevelError,
-		AddSource: true,
-	}
-	handler := slog.NewTextHandler(os.Stdout, logOpts)
-	logger := slog.New(handler)
-	slog.SetDefault(logger)
+func serve(skipList *skiplist.SkipList[string, *owlDB.Database], schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
+	// logOpts := &slog.HandlerOptions{
+	// 	Level:     slog.LevelError,
+	// 	AddSource: true,
+	// }
+	// handler := slog.NewTextHandler(os.Stdout, logOpts)
+	// logger := slog.New(handler)
+	// slog.SetDefault(logger)
 
 	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
@@ -143,7 +142,7 @@ func compareDocsList(expectedPaths []string, expectedBodies []string) func([]byt
 		json.Unmarshal(got, &gotStructs)
 
 		if len(expectedBodies) != len(gotStructs) {
-			return fmt.Errorf("Error same number docs not returned\n")
+			return fmt.Errorf("Error same number docs not returned got: %s\n", gotStructs)
 		}
 
 		sort.Slice(gotStructs, func(i, j int) bool {
@@ -469,14 +468,14 @@ func TestHttpSequences(t *testing.T) {
 	port := 8080
 	schemaFileName := "./schemaEmpty.json"
 	schema, _ := jsonSchema.NewSchema(schemaFileName)
-	skipList := skiplist.New[string, owlDB.Database]()
+	skipList := skiplist.New[string, *owlDB.Database]()
 	server := serve(skipList, schema, port)
 	defer server.Close()
 
 	for _, ltt := range tests {
 		t.Run(ltt.name, func(t *testing.T) {
 			local_commands := ltt.commands
-			t.Parallel()
+			// t.Parallel()
 			for j, tt := range local_commands {
 				ans, err := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if err != nil {
@@ -548,7 +547,10 @@ func TestHttpSequencesWithHighConcurrency(t *testing.T) {
 		},
 	}
 	port := 8082
-	server := serve(port)
+	schemaFileName := "./schemaEmpty.json"
+	schema, _ := jsonSchema.NewSchema(schemaFileName)
+	skipList := skiplist.New[string, *owlDB.Database]()
+	server := serve(skipList, schema, port)
 	defer server.Close()
 
 	for i, ltt := range tests {
@@ -666,7 +668,10 @@ func TestHttpSubscriptions(t *testing.T) {
 		},
 	}
 	port := 8081
-	server := serve(port)
+	schemaFileName := "./schemaEmpty.json"
+	schema, _ := jsonSchema.NewSchema(schemaFileName)
+	skipList := skiplist.New[string, *owlDB.Database]()
+	server := serve(skipList, schema, port)
 	defer server.Close()
 
 	for _, ltt := range tests {
@@ -674,7 +679,7 @@ func TestHttpSubscriptions(t *testing.T) {
 			local_commands := ltt.commands
 			expectedLog := ltt.expectedSubLog
 			subLog := make([][]byte, 0)
-			t.Parallel()
+			// t.Parallel()
 			for j, tt := range local_commands {
 				var ans *http.Response
 				var err error
