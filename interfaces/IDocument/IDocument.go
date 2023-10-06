@@ -18,5 +18,7 @@ type IDocument interface {
 	GetMeta() Metadata
 	SetRelativePath(string, string)
 	SetContents([]byte, string)
+	Delete()
+	SendUpdateStatus()
 	SetInitialMeta(string)
 }

@@ -56,33 +56,30 @@ func (v jsonPatchVisitor) Map(m map[string]any) (any, error) {
 // Process JSON slice by iterating through slice and calling Accept
 func (v jsonPatchVisitor) Slice(s []any) (any, error) {
 	if len(v.currentPath) == 0 {
-		switch v.command.GetOp() {
-		case ISystemAccessor.ArrayAdd:
-			var val any
-			err := json.Unmarshal(v.command.GetValue(), &val)
-			if err != nil {
-				return nil, fmt.Errorf("patch value is malformed")
+		var val any
+		err := json.Unmarshal(v.command.GetValue(), &val)
+		if err != nil {
+			return nil, fmt.Errorf("patch value is malformed")
+		}
+		search := -1
+		for i := range s {
+			if jsonvisit.Equal(s[i], val) {
+				search = i
+				break
 			}
-			fmt.Printf("VAL IS %d", val)
-			s = append(s, val)
+		}
+		switch v.command.GetOp() {
+
+		case ISystemAccessor.ArrayAdd:
+			if search == -1 {
+				s = append(s, val)
+			}
 			return s, nil
 		case ISystemAccessor.ArrayRemove:
-			var val any
-			err := json.Unmarshal(v.command.GetValue(), &val)
-			if err != nil {
-				return nil, fmt.Errorf("patch value is malformed")
-			}
-			remove := -1
-			for i := range s {
-				if jsonvisit.Equal(s[i], val) {
-					remove = i
-					break
-				}
-			}
-			if remove == -1 {
+			if search == -1 {
 				return nil, fmt.Errorf("value is not in array")
 			}
-			s = append(s[:remove], s[remove+1:]...)
+			s = append(s[:search], s[search+1:]...)
 			return s, nil
 		default:
 			return nil, fmt.Errorf("can not add object to array")

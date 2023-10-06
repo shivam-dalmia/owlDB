@@ -36,14 +36,20 @@ func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user stri
 
 func MakeDocument(path string, contents []byte, user string) IDocument.IDocument {
 	var doc document.Document
-	doc.SetInitialMeta(user)
 	doc.SetContents(contents, user)
 	doc.SetRelativePath(path, user)
-	doc.SetCollections(skiplist.New[string, document.Collection]())
 	return &doc
 }
 
 func main() {
+
+	logOpts := &slog.HandlerOptions{
+		Level: slog.LevelError,
+	}
+	handler := slog.NewTextHandler(os.Stdout, logOpts)
+	logger := slog.New(handler)
+	slog.SetDefault(logger)
+
 	var server http.Server
 	var port int
 	var err error
@@ -56,14 +62,14 @@ func main() {
 	flag.Parse()
 
 	port = *pFlag
+
 	schema, err := jsonSchema.NewSchema(schemaFileName)
 	if err != nil {
 		slog.Error(err.Error())
 	}
-
 	systemSkipList := skiplist.New[string, owlDB.Database]()
 	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
-		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, DocumentFactoryFunc(MakeDocument))))
+		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'

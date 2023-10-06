@@ -3,10 +3,13 @@
 package httpHandlers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"time"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
@@ -24,6 +27,12 @@ func (p Path) GetPath() []string {
 // Interface for dependency injection of the path parser
 type PathParser interface {
 	ParsePath(pathname string) ([]string, error)
+}
+
+type sseContext interface {
+	http.ResponseWriter
+	http.Flusher
+	context.Context
 }
 
 // A type that satisfies the type bound needed to send a put document command
@@ -135,7 +144,16 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 		w.Write(res)
 	// Skeleton for case delete
 	case http.MethodDelete:
-		w.WriteHeader(http.StatusOK)
+		// Ask the concurrent system accessor to create a database
+		err := o.systemAccessor.DeleteDatabaseCommand(path)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+		// send header
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -149,8 +167,47 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 	// A user can get or post on a database slash path
 	switch r.Method {
 	case http.MethodGet:
+		mode := r.URL.Query().Get("mode")
+		subscribe := (mode == "subscribe")
+		var f http.Flusher
+		if subscribe {
+			// Set up event stream connection
+			var ok bool
+			f, ok = w.(http.Flusher)
+			if !ok {
+				slog.Warn("streaming unsupported")
+				return
+			}
+		}
+
+		intervalStr := r.URL.Query().Get("interval")
+		if intervalStr == "" {
+			intervalStr = "[,]"
+		}
+		intervalMatcher := regexp.MustCompile(`\[([^,]*),([^\]]*)\]`)
+		matches := intervalMatcher.FindSubmatch([]byte(intervalStr))
+		if len(matches) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			errStr, _ := json.Marshal("Bad Interval")
+			w.Write(errStr)
+			break
+		}
+		interval := ISystemAccessor.Interval{string(matches[1]), string(matches[2])}
+
+		c := &struct {
+			http.ResponseWriter
+			http.Flusher
+			context.Context
+		}{w, f, r.Context()}
+		if subscribe {
+			subscribeHeaders(c)
+		}
 		// Get corresponds to getting all documents in a database
-		docs, err := o.systemAccessor.GetDatabaseCommand(path)
+		docs, err := o.systemAccessor.GetDatabaseCommand(path, subscribe, c, interval)
+		if subscribe {
+			keepSubscriptionAlive(c)
+			return
+		}
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())
@@ -161,21 +218,21 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		// If the get is successful we build the response
 		rets := make([]struct {
 			Path string             `json:"path"`
-			Doc  string             `json:"doc"`
+			Doc  json.RawMessage    `json:"doc"`
 			Meta IDocument.Metadata `json:"meta"`
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
 				Path string             `json:"path"`
-				Doc  string             `json:"doc"`
+				Doc  json.RawMessage    `json:"doc"`
 				Meta IDocument.Metadata `json:"meta"`
-			}{d.GetRelativePath(), string(d.GetContents()), d.GetMeta()})
+			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
 		ret, err := json.Marshal(rets)
 		if err != nil {
-			slog.Error("This should not have happened")
+			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
 			break
 		}
@@ -185,26 +242,176 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		w.Write(ret)
 	// Skeleton for case post
 	case http.MethodPost:
-		w.WriteHeader(http.StatusOK)
+		// This command requires us to get more than the request path
+		body, _ := io.ReadAll(r.Body)
+		// ask the concurrent system accessor to create/replace our document
+		name, err := o.systemAccessor.PostDatabaseCommand(putDoc{path: path, contents: body, user: "test user"})
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+
+		// if the creation/replacement succeeded, build the response
+		ret, err := json.Marshal(struct {
+			Uri string `json:"uri"`
+		}{Uri: r.URL.Path + name})
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		// send the response (setting the correct headers)
+		w.WriteHeader(http.StatusCreated)
+		w.Header().Add("Location", r.URL.Path+name)
+		w.Write(ret)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
 
 // handleCollectionSlash takes care of paths of the form /v1/<database>/<collection-path>/
-func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path []string) {
+func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	switch r.Method {
 	case http.MethodGet:
+		mode := r.URL.Query().Get("mode")
+		subscribe := (mode == "subscribe")
+		var f http.Flusher
+		if subscribe {
+			// Set up event stream connection
+			var ok bool
+			f, ok = w.(http.Flusher)
+			if !ok {
+				slog.Warn("streaming unsupported")
+				return
+			}
+		}
+
+		intervalStr := r.URL.Query().Get("interval")
+		if intervalStr == "" {
+			intervalStr = "[,]"
+		}
+		intervalMatcher := regexp.MustCompile(`\[([^,]*),([^\]]*)\]`)
+		matches := intervalMatcher.FindSubmatch([]byte(intervalStr))
+		if len(matches) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			errStr, _ := json.Marshal("Bad Interval")
+			w.Write(errStr)
+			break
+		}
+		interval := ISystemAccessor.Interval{string(matches[1]), string(matches[2])}
+
+		c := &struct {
+			http.ResponseWriter
+			http.Flusher
+			context.Context
+		}{w, f, r.Context()}
+		if subscribe {
+			subscribeHeaders(c)
+		}
+		// Get corresponds to getting all documents in a database
+		docs, err := o.systemAccessor.GetCollectionCommand(path, subscribe, c, interval)
+		if subscribe {
+			keepSubscriptionAlive(c)
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+
+		// If the get is successful we build the response
+		rets := make([]struct {
+			Path string             `json:"path"`
+			Doc  json.RawMessage    `json:"doc"`
+			Meta IDocument.Metadata `json:"meta"`
+		}, 0)
+
+		for _, d := range docs {
+			rets = append(rets, struct {
+				Path string             `json:"path"`
+				Doc  json.RawMessage    `json:"doc"`
+				Meta IDocument.Metadata `json:"meta"`
+			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
+		}
+
+		ret, err := json.Marshal(rets)
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+
+		// send headers and response
 		w.WriteHeader(http.StatusOK)
+		w.Write(ret)
 	case http.MethodPost:
-		w.WriteHeader(http.StatusOK)
+		// This command requires us to get more than the request path
+		body, _ := io.ReadAll(r.Body)
+		// ask the concurrent system accessor to create/replace our document
+		name, err := o.systemAccessor.PostCollectionCommand(putDoc{path: path, contents: body, user: "test user"})
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+
+		// if the creation/replacement succeeded, build the response
+		ret, err := json.Marshal(struct {
+			Uri string `json:"uri"`
+		}{Uri: r.URL.Path + name})
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+		// send the response (setting the correct headers)
+		w.WriteHeader(http.StatusCreated)
+		w.Header().Add("Location", r.URL.Path+name)
+		w.Write(ret)
 	case http.MethodPut:
-		w.WriteHeader(http.StatusOK)
+		// Ask the concurrent system accessor to create a database
+		err := o.systemAccessor.CreateCollectionCommand(path)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+
+		// If the database is created we build the response
+		res, err := json.Marshal(struct {
+			Uri string `json:"uri"`
+		}{Uri: r.URL.Path[:len(r.URL.Path)-1]})
+		if err != nil {
+			slog.Error("JSON Failed to marshal, this should never happen")
+			w.WriteHeader(http.StatusBadRequest)
+			break
+		}
+
+		// send headers and response
+		w.Header().Add("Location", r.URL.Path[:len(r.URL.Path)-1])
+		w.WriteHeader(http.StatusCreated)
+		w.Write(res)
 	case http.MethodDelete:
-		w.WriteHeader(http.StatusOK)
+		// Ask the concurrent system accessor to create a database
+		err := o.systemAccessor.DeleteCollectionCommand(path)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+		// send header
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -220,23 +427,46 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 	// Get corresponds to getting a document
 	case http.MethodGet:
 		// Ask the concurrent system accessor to get said document
-		doc, err := o.systemAccessor.GetDocumentCommand(path)
+		mode := r.URL.Query().Get("mode")
+		subscribe := (mode == "subscribe")
+		var f http.Flusher
+		if subscribe {
+			// Set up event stream connection
+			var ok bool
+			f, ok = w.(http.Flusher)
+			if !ok {
+				slog.Warn("streaming unsupported")
+				return
+			}
+		}
+		c := &struct {
+			http.ResponseWriter
+			http.Flusher
+			context.Context
+		}{w, f, r.Context()}
+		if subscribe {
+			subscribeHeaders(c)
+		}
+		doc, err := o.systemAccessor.GetDocumentCommand(path, subscribe, c)
+
+		if subscribe {
+			keepSubscriptionAlive(c)
+		}
 		if err != nil {
-			slog.Error(err.Error())
+			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())
 			w.Write(errStr)
 			break
 		}
-
 		// if the get succeeded we build the response
 		ret, err := json.Marshal(struct {
 			Path string             `json:"path"`
-			Doc  string             `json:"doc"`
+			Doc  json.RawMessage    `json:"doc"`
 			Meta IDocument.Metadata `json:"meta"`
-		}{doc.GetRelativePath(), string(doc.GetContents()), doc.GetMeta()})
+		}{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
 		if err != nil {
-			slog.Error("This should not have happened")
+			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
 
 			errStr, _ := json.Marshal(err.Error())
@@ -254,8 +484,8 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		// ask the concurrent system accessor to create/replace our document
 		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user"})
 		if err != nil {
-			slog.Error(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())
 			w.Write(errStr)
 			break
@@ -266,7 +496,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path})
 		if err != nil {
-			slog.Error("This should not have happened")
+			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
 			break
 		}
@@ -279,7 +509,16 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		w.Header().Add("Location", r.URL.Path)
 		w.Write(ret)
 	case http.MethodDelete:
-		w.WriteHeader(http.StatusOK)
+		// Ask the concurrent system accessor to create a database
+		err := o.systemAccessor.DeleteDocumentCommand(path)
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			errStr, _ := json.Marshal(err.Error())
+			w.Write(errStr)
+			break
+		}
+		// send header
+		w.WriteHeader(http.StatusNoContent)
 	case http.MethodPatch:
 		body, _ := io.ReadAll(r.Body)
 		var unmarsheldBody []patch
@@ -316,7 +555,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 			Message     string `json:"message"`
 		}{Uri: r.URL.Path, PatchFailed: err != nil, Message: message})
 		if err != nil {
-			slog.Error("This should not have happened")
+			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
 			break
 		}
@@ -374,13 +613,13 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// this form is a database with a slash at the end
 	if pathLen == 3 && path[2] == "" {
-		o.handleDatabaseSlash(w, r, path)
+		o.handleDatabaseSlash(w, r, path[:pathLen-1])
 		return
 	}
 
 	// this form is a collection with a slash at the end
 	if path[pathLen-1] == "" {
-		o.handleCollectionSlash(w, r, path)
+		o.handleCollectionSlash(w, r, path[:pathLen-1])
 		return
 	}
 
@@ -391,9 +630,37 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // A standard slate of options we can send to anyone who asks
 func options(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
+	w.Header().Set("Allow", "GET,POST,PUT,DELETE,PATCH,OPTIONS")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID")
+
 	w.WriteHeader(http.StatusOK)
+}
+
+func subscribeHeaders(c sseContext) {
+	c.Header().Set("Content-Type", "text/event-stream")
+	c.Header().Set("Cache-Control", "no-cache")
+	c.Header().Set("Connection", "keep-alive")
+	c.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID")
+	c.Header().Set("Access-Control-Allow-Origin", "*")
+	c.WriteHeader(http.StatusOK)
+	c.Flush()
+}
+
+func keepSubscriptionAlive(c sseContext) {
+	for {
+		select {
+		case <-c.Done():
+			// Client closed connection
+			slog.Info("Client closed connection")
+			return
+		case <-time.After(10 * time.Second):
+			// Send next count
+			c.Write([]byte(": Keep Alive comment"))
+			c.Flush()
+		}
+	}
 }
