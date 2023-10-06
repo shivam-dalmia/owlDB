@@ -4,10 +4,12 @@ package document
 import (
 	"encoding/json"
 	"errors"
-	"sync"
+	"fmt"
 	"time"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/concurrentList"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 // Concrete implementation of a document and its components
@@ -15,7 +17,7 @@ type Document struct {
 	relativePath string
 	metadata     IDocument.Metadata
 	contents     json.RawMessage
-	collections  sync.Map /*[string]*collection*/
+	collections  concurrentList.SkipList[string, Collection]
 }
 
 // gets the path to the document
@@ -31,6 +33,14 @@ func (d *Document) GetContents() json.RawMessage {
 // gets the document's metadata
 func (d *Document) GetMeta() IDocument.Metadata {
 	return d.metadata
+}
+
+// sets the document's metadata
+func (d *Document) SetInitialMeta(user string) {
+	d.metadata.CreatedBy = user
+	d.metadata.CreatedAt = time.Now().UnixMilli()
+	d.metadata.LastModifiedBy = user
+	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 }
 
 // sets the contents stored in the document
@@ -50,20 +60,32 @@ func (d *Document) SetRelativePath(path string, user string) {
 
 	d.relativePath = path
 }
-func (d *Document) GetCollection(name string) (*Collection, error) {
-	value, ok := d.collections.Load(name)
-	if !ok {
-		return nil, errors.New("collection not found")
-	}
-	return value.(*Collection), nil
+
+func (d *Document) SetCollections(skipList concurrentList.SkipList[string, Collection]) {
+	d.collections = skipList
 }
 
-func (d *Document) CreateCollection(name string) {
-	d.collections.Store(name, &Collection{})
+func (d *Document) GetCollection(name string) (*Collection, error) {
+	value, exists := d.collections.Find(name)
+	if !exists {
+		return nil, errors.New("collection not found")
+	}
+	return &value, nil
+}
+
+func (d *Document) CreateCollection(name string) (bool, error) {
+	check := func(name string, currValue Collection, exists bool) (Collection, error) {
+		if exists {
+			return Collection{}, fmt.Errorf("unable to create database, %s already exists", name)
+		} else {
+			return Collection{skiplist.New[string, IDocument.IDocument]()}, nil
+		}
+	}
+	return d.collections.Upsert(name, check)
 }
 
 type Collection struct {
-	documents sync.Map /*[string]*document*/
+	documents concurrentList.SkipList[string, IDocument.IDocument]
 }
 
 // func (c *Collection) AddDocument(path string, name string, contents []byte, user string) {
@@ -72,9 +94,9 @@ type Collection struct {
 // }
 
 func (c *Collection) GetDocument(name string) (IDocument.IDocument, error) {
-	value, ok := c.documents.Load(name)
-	if !ok {
-		return nil, errors.New("database not found")
+	value, exists := c.documents.Find(name)
+	if !exists {
+		return nil, errors.New("document not found")
 	}
-	return value.(IDocument.IDocument), nil
+	return value, nil
 }

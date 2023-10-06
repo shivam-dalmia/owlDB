@@ -8,14 +8,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/concurrentList"
 )
-
-type UpdateCheck[K cmp.Ordered, V any] func(key K, currValue V, exists bool) (newValue V, err error)
-
-type Pair[K cmp.Ordered, V any] struct {
-	Key   K
-	Value V
-}
 
 type node[K cmp.Ordered, V any] struct {
 	sync.Mutex
@@ -63,7 +58,7 @@ func (s *SkipList[K, V]) Find(key K) (V, bool) {
 	return found.value, found.fullyLinked.Load() && !found.marked.Load()
 }
 
-func (s *SkipList[K, V]) Upsert(key K, check UpdateCheck[K, V]) (bool, error) {
+func (s *SkipList[K, V]) Upsert(key K, check concurrentList.UpdateCheck[K, V]) (bool, error) {
 	foundNode, exists := s.findNode(key)
 	foundNode.Lock()
 	defer foundNode.Unlock()
@@ -80,7 +75,7 @@ func (s *SkipList[K, V]) Upsert(key K, check UpdateCheck[K, V]) (bool, error) {
 	}
 
 	if s.insert(key, newValue) {
-		return true, nil
+		return false, nil
 	}
 
 	return false, nil
@@ -192,7 +187,7 @@ func (s *SkipList[K, V]) Remove(key K) (removedValue V, removed bool) {
 	}
 }
 
-func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]Pair[K, V], error) {
+func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurrentList.Pair[K, V], error) {
 	for {
 		oldTimeStamp := s.timeStamp.Load()
 		levelFound, _, succs := s.find(start)
@@ -203,9 +198,9 @@ func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]Pair[K, V
 			currNode = succs[levelFound]
 		}
 
-		output := make([]Pair[K, V], 0)
+		output := make([]concurrentList.Pair[K, V], 0)
 		for currNode.key < end || currNode.key != *new(K) {
-			output = append(output, Pair[K, V]{Key: currNode.key, Value: currNode.value})
+			output = append(output, concurrentList.Pair[K, V]{Key: currNode.key, Value: currNode.value})
 			currNode = currNode.next[0].Load()
 		}
 
@@ -235,11 +230,11 @@ func (s *SkipList[K, V]) find(key K) (int, []*node[K, V], []*node[K, V]) {
 	pred := s.head
 	level := s.head.topLevel
 
-	preds := make([]*node[K, V], s.head.topLevel)
-	succs := make([]*node[K, V], s.head.topLevel)
+	preds := make([]*node[K, V], s.head.topLevel+1)
+	succs := make([]*node[K, V], s.head.topLevel+1)
 	for level >= 0 {
 		curr := pred.next[level].Load()
-		for key > curr.key {
+		for key > curr.key && curr.key != *new(K) {
 			pred = curr
 			curr = pred.next[level].Load()
 		}
@@ -350,7 +345,7 @@ func (s *SkipList[K, V]) newNode(key K, value V, topLevel int) *node[K, V] {
 		key:      key,
 		value:    value,
 		topLevel: topLevel,
-		next:     make([]atomic.Pointer[node[K, V]], topLevel+1)}
+		next:     make([]atomic.Pointer[node[K, V]], s.head.topLevel+1)}
 
 	return &newNode
 }
