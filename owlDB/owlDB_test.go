@@ -7,6 +7,7 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 var schemaFileName = "./schemas/schemaEmpty.json"
@@ -27,7 +28,8 @@ func MakeDocument(path string, contents []byte, user string) IDocument.IDocument
 
 // check behavior when database does not exist
 func TestGetDatabaseInvalid(t *testing.T) {
-	system := System{}
+	skipList := skiplist.New[string, Database]()
+	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	_, err := system.GetDatabase("database")
@@ -38,7 +40,8 @@ func TestGetDatabaseInvalid(t *testing.T) {
 
 // check behavior when database does exist
 func TestGetDatabaseValid(t *testing.T) {
-	system := System{}
+	skipList := skiplist.New[string, Database]()
+	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	_, err := system.GetDatabase("bozo database")
@@ -49,7 +52,8 @@ func TestGetDatabaseValid(t *testing.T) {
 
 // check behavior when document does exist
 func TestGetDocumentValid(t *testing.T) {
-	system := NewSystem(schema, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, Database]()
+	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")
@@ -68,7 +72,8 @@ func TestGetDocumentValid(t *testing.T) {
 
 // check behavior when document does not exist
 func TestGetDocumentInvalid(t *testing.T) {
-	system := NewSystem(schema, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, Database]()
+	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")
@@ -105,7 +110,8 @@ func TestInvalidAddDocument(t *testing.T) {
 		t.Error(err)
 	}
 
-	system := NewSystem(schema2, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, Database]()
+	system := NewSystem(skipList, schema2, DocumentFactoryFunc(MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")

@@ -19,6 +19,7 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 type PathParserFunc func(pathname string) ([]string, error)
@@ -35,8 +36,10 @@ func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user stri
 
 func MakeDocument(path string, contents []byte, user string) IDocument.IDocument {
 	var doc document.Document
+	doc.SetInitialMeta(user)
 	doc.SetContents(contents, user)
 	doc.SetRelativePath(path, user)
+	doc.SetCollections(skiplist.New[string, document.Collection]())
 	return &doc
 }
 
@@ -58,7 +61,9 @@ func main() {
 		slog.Error(err.Error())
 	}
 
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(schema, DocumentFactoryFunc(MakeDocument))))
+	systemSkipList := skiplist.New[string, owlDB.Database]()
+	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
+		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, DocumentFactoryFunc(MakeDocument))))
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'
