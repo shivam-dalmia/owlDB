@@ -16,7 +16,7 @@ type IDocument interface {
 	GetRelativePath() string
 	GetContents() json.RawMessage
 	GetMeta() Metadata
-	SetRelativePath(string, string)
+	SetRelativePath(string)
 	SetContents([]byte, string)
 	Delete()
 	SendUpdateStatus()

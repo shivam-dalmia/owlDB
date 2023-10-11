@@ -5,10 +5,12 @@ package httpHandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
@@ -37,9 +39,14 @@ type sseContext interface {
 
 // A type that satisfies the type bound needed to send a put document command
 type putDoc struct {
-	path     []string
-	contents json.RawMessage
-	user     string
+	path      []string
+	contents  json.RawMessage
+	user      string
+	timestamp int64
+}
+
+func (p putDoc) GetTimestamp() int64 {
+	return p.timestamp
 }
 
 func (d putDoc) GetPath() []string {
@@ -77,6 +84,11 @@ func (p patches) GetPatchCommands() []ISystemAccessor.PatchCommand {
 type PatchCommand struct {
 	ISystemAccessor.GetPather
 	patches
+	user string
+}
+
+func (p PatchCommand) GetUser() string {
+	return p.user
 }
 
 // An owlDBRouter has a serveHTTP method and routes each request to the correct handlers
@@ -439,6 +451,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 				return
 			}
 		}
+
 		c := &struct {
 			http.ResponseWriter
 			http.Flusher
@@ -481,12 +494,25 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		// This command requires us to get more than the request path
 		body, _ := io.ReadAll(r.Body)
 
+		timestampstr := r.URL.Query().Get("timestamp")
+		timestampint, err := strconv.ParseInt(timestampstr, 10, 64)
+		var timestamp int64
+		if err == nil {
+			timestamp = timestampint
+		} else {
+			timestamp = 0
+		}
+
 		// ask the concurrent system accessor to create/replace our document
-		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user"})
+		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user", timestamp: timestamp})
 		if err != nil {
 			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
+			if replaced {
+				w.WriteHeader(http.StatusBadRequest)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			errStr, _ := json.Marshal(fmt.Sprintf("unable to create/replace document: %s", err.Error()))
 			w.Write(errStr)
 			break
 		}
@@ -533,7 +559,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		for _, c := range unmarsheldBody {
 			commands = append(commands, c)
 		}
-		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands})
+		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands, "test user"})
 		if !attempted && err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
@@ -34,8 +33,9 @@ func MakeDocument(path string, contents []byte, user string, parent SendUpdateSt
 	doc.schema = schema
 	doc.parent = parent
 	doc.collections = skiplist.New[string, *Collection]()
-	doc.SetRelativePath(path, user)
+	doc.SetRelativePath(path)
 	doc.SetContents(contents, user)
+	doc.SetInitialMeta(user)
 	return &doc
 }
 
@@ -91,7 +91,6 @@ type Document struct {
 	subscriber   SseSender
 	parent       SendUpdateStatuser
 	schema       SchemaValidator
-	sync.RWMutex
 }
 
 func (d *Document) Subscribe(subscriber SseContext) {
@@ -120,22 +119,16 @@ func (d *Document) connClosed() {
 
 // gets the path to the document
 func (d *Document) GetRelativePath() string {
-	d.RLock()
-	defer d.RUnlock()
 	return d.relativePath
 }
 
 // gets the contents stored in the document
 func (d *Document) GetContents() json.RawMessage {
-	d.RLock()
-	defer d.RUnlock()
 	return d.contents
 }
 
 // gets the document's metadata
 func (d *Document) GetMeta() IDocument.Metadata {
-	d.RLock()
-	defer d.RUnlock()
 	return d.metadata
 }
 
@@ -149,13 +142,11 @@ func (d *Document) SetInitialMeta(user string) {
 
 // sets the contents stored in the document
 func (d *Document) SetContents(contents []byte, user string) {
-	d.Lock()
 	// update Metadata
 	d.metadata.LastModifiedBy = user
 	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 
 	d.contents = contents
-	d.Unlock()
 	d.SendUpdateStatus()
 	d.parent.SendUpdateStatus()
 }
@@ -175,14 +166,8 @@ func (d *Document) SendUpdateStatus() {
 }
 
 // sets the path to the document
-func (d *Document) SetRelativePath(path string, user string) {
-	d.Lock()
-	defer d.Unlock()
+func (d *Document) SetRelativePath(path string) {
 	// update Metadata
-	d.metadata.CreatedBy = user
-	d.metadata.CreatedAt = time.Now().UnixMilli()
-	d.metadata.LastModifiedBy = user
-	d.metadata.LastModifiedAt = time.Now().UnixMilli()
 
 	d.relativePath = path
 }
@@ -231,7 +216,7 @@ func NewCollection(fac IDocumentFactory, schema SchemaValidator) *Collection {
 	return &d
 }
 
-func (c *Collection) AddDocument(path string, name string, contents []byte, user string) (replaced bool, err error) {
+func (c *Collection) UpdateDocument(path string, name string, contents []byte, user string, timestamp int64) (replaced bool, err error) {
 
 	// Validate document contents against JSON schema
 	valid, err := c.schema.ValidateDocument(contents)
@@ -245,8 +230,12 @@ func (c *Collection) AddDocument(path string, name string, contents []byte, user
 
 	check := func(name string, currValue IDocument.IDocument, exists bool) (IDocument.IDocument, error) {
 		if exists {
-			currValue.SetContents(contents, user)
-			return currValue, nil
+			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
+				currValue.SetContents(contents, user)
+				return currValue, nil
+			} else {
+				return nil, fmt.Errorf("timestamp dosen't match")
+			}
 		} else {
 			return c.fac.NewDocument(path, contents, user, c, c.schema), nil
 		}

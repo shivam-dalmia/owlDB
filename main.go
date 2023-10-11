@@ -13,7 +13,6 @@ import (
 	"syscall"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
@@ -28,27 +27,7 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 	return p(pathname)
 }
 
-type DocumentFactoryFunc func(string, []byte, string) IDocument.IDocument
-
-func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string) IDocument.IDocument {
-	return d(path, contents, user)
-}
-
-func MakeDocument(path string, contents []byte, user string) IDocument.IDocument {
-	var doc document.Document
-	doc.SetContents(contents, user)
-	doc.SetRelativePath(path, user)
-	return &doc
-}
-
 func main() {
-
-	logOpts := &slog.HandlerOptions{
-		Level: slog.LevelError,
-	}
-	handler := slog.NewTextHandler(os.Stdout, logOpts)
-	logger := slog.New(handler)
-	slog.SetDefault(logger)
 
 	var server http.Server
 	var port int

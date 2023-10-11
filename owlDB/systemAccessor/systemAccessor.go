@@ -13,8 +13,8 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 )
 
-type AddDocumenter interface {
-	AddDocument(path string, name string, contents []byte, user string) (replaced bool, err error)
+type UpdateDocumenter interface {
+	UpdateDocument(path string, name string, contents []byte, user string, timestamp int64) (replaced bool, err error)
 }
 type DeleteDocumenter interface {
 	DeleteDocument(path string) error
@@ -38,6 +38,7 @@ type databaseSystemAccessor struct {
 	doDeleteDocumentCommand   chan<- ISystemAccessor.GetPather
 	doPostCollectionCommand   chan<- ISystemAccessor.PutDocumentCommand
 	doPostDatabaseCommand     chan<- ISystemAccessor.PutDocumentCommand
+	doPatchDocumentCommand    chan<- ISystemAccessor.PatchDocumentCommand
 }
 
 // Since all channels are unbuffered and  we block on sending,
@@ -126,7 +127,8 @@ func (s databaseSystemAccessor) GetDocumentCommand(path ISystemAccessor.GetPathe
 }
 
 func (s databaseSystemAccessor) PatchDocumentCommand(command ISystemAccessor.PatchDocumentCommand) (attempted bool, err error) {
-	attempted, err = s.atomicPatch(command)
+	s.doPatchDocumentCommand <- command
+	err, attempted = <-s.errchan, (<-s.databaseResponse).(bool)
 	return
 }
 
@@ -148,44 +150,44 @@ func (s databaseSystemAccessor) PostDatabaseCommand(command ISystemAccessor.PutD
 	return
 }
 
-func (d databaseSystemAccessor) atomicPatch(command ISystemAccessor.PatchDocumentCommand) (attempted bool, err error) {
-	s := d.system
-	path := command.GetPath()
-	var doc IDocument.IDocument
-	if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
-		attempted = false
-		return
-	}
-	var udoc any
-	if err = json.Unmarshal(doc.GetContents(), &udoc); err != nil {
-		slog.Error("unable to unmarshal data", "error", err)
-		attempted = false
-		return
-	}
-	patches := command.GetPatchCommands()
-	for _, patch := range patches {
-		var patcher jsonPatchVisitor
-		patcher, err = NewJsonPatcher(patch)
-		if err != nil {
-			attempted = true
-			return
-		}
-		udoc, err = patcher.Patch(udoc)
-		if err != nil {
-			attempted = true
-			return
-		}
-	}
-	newContents, err := json.Marshal(udoc)
-	if err != nil {
-		attempted = true
-		return
-	}
-	doc.SetContents(newContents, "test user")
-	err = nil
-	attempted = true
-	return
-}
+// func (d databaseSystemAccessor) atomicPatch(command ISystemAccessor.PatchDocumentCommand, user string) (attempted bool, err error) {
+// 	s := d.system
+// 	path := command.GetPath()
+// 	var doc IDocument.IDocument
+// 	if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
+// 		attempted = false
+// 		return
+// 	}
+// 	var udoc any
+// 	if err = json.Unmarshal(doc.GetContents(), &udoc); err != nil {
+// 		slog.Error("unable to unmarshal data", "error", err)
+// 		attempted = false
+// 		return
+// 	}
+// 	patches := command.GetPatchCommands()
+// 	for _, patch := range patches {
+// 		var patcher jsonPatchVisitor
+// 		patcher, err = NewJsonPatcher(patch)
+// 		if err != nil {
+// 			attempted = true
+// 			return
+// 		}
+// 		udoc, err = patcher.Patch(udoc)
+// 		if err != nil {
+// 			attempted = true
+// 			return
+// 		}
+// 	}
+// 	newContents, err := json.Marshal(udoc)
+// 	if err != nil {
+// 		attempted = true
+// 		return
+// 	}
+// 	doc.SetContents(newContents, user)
+// 	err = nil
+// 	attempted = true
+// 	return
+// }
 
 // This function builds the collection of channels, and also spawns a
 // handler goroutine that services requests on those channels
@@ -205,6 +207,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 	doGetDocumentCommand := make(chan ISystemAccessor.GetPather)
 	doPostDatabaseCommand := make(chan ISystemAccessor.PutDocumentCommand)
 	doPostCollectionCommand := make(chan ISystemAccessor.PutDocumentCommand)
+	doPatchDocumentCommand := make(chan ISystemAccessor.PatchDocumentCommand)
 
 	// Spawn the servicer
 	go func() {
@@ -329,7 +332,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 			case command := <-doPutDocumentCommand:
 				path := command.GetPath()
 				path = path[1:]
-				var col AddDocumenter
+				var col UpdateDocumenter
 				var err error
 				if len(path) == 2 {
 					col, err = s.GetDatabase(path[0])
@@ -344,7 +347,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				path = path[1:]
 				name := path[len(path)-1]
 
-				replaced, err := col.AddDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser())
+				replaced, err := col.UpdateDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser(), command.GetTimestamp())
 				errchan <- err
 				status <- replaced
 			case command := <-doPostDatabaseCommand:
@@ -358,7 +361,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				name := hashstring.HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", dat.NumDocs()))
 
-				dat.AddDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser())
+				dat.UpdateDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
 				errchan <- nil
 				status <- name
 			case command := <-doPostCollectionCommand:
@@ -372,7 +375,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				name := hashstring.HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", col.NumDocs()))
 
-				col.AddDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser())
+				col.UpdateDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
 				errchan <- nil
 				status <- name
 			case command := <-doGetDocumentCommand:
@@ -390,9 +393,51 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				errchan <- nil
 				status <- doc
+			case command := <-doPatchDocumentCommand:
+				path := command.GetPath()
+				var doc IDocument.IDocument
+				var err error
+				if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
+					errchan <- err
+					status <- false
+					continue currentCommand
+				}
+				var udoc any
+				if err = json.Unmarshal(doc.GetContents(), &udoc); err != nil {
+					slog.Error("unable to unmarshal data", "error", err)
+					errchan <- err
+					status <- false
+					continue currentCommand
+				}
+				patches := command.GetPatchCommands()
+				for _, patch := range patches {
+					var patcher jsonPatchVisitor
+					patcher, err = NewJsonPatcher(patch)
+					if err != nil {
+						errchan <- err
+						status <- true
+						continue currentCommand
+					}
+					udoc, err = patcher.Patch(udoc)
+					if err != nil {
+						errchan <- err
+						status <- true
+						continue currentCommand
+					}
+				}
+				newContents, err := json.Marshal(udoc)
+				if err != nil {
+					errchan <- err
+					status <- true
+					continue currentCommand
+				}
+				doc.SetContents(newContents, command.GetUser())
+				errchan <- nil
+				status <- true
+
 			}
 		}
 	}()
 	// return the struct for users to interact with
-	return databaseSystemAccessor{system: s, subscribe: subscribe, databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand, doCreateCollectionCommand: doCreateCollectionCommand, doGetCollectionCommand: doGetCollectionCommand, doDeleteDatabaseCommand: doDeleteDatabaseCommand, doDeleteCollectionCommand: doDeleteCollectionCommand, doDeleteDocumentCommand: doDeleteDocumentCommand, doPostCollectionCommand: doPostCollectionCommand, doPostDatabaseCommand: doPostDatabaseCommand}
+	return databaseSystemAccessor{system: s, subscribe: subscribe, databaseResponse: status, errchan: errchan, doCreateDatabaseCommand: doCreateDatabaseCommand, doGetDatabaseCommand: doGetDatabaseCommand, doPutDocumentCommand: doPutDocumentCommand, doGetDocumentCommand: doGetDocumentCommand, doCreateCollectionCommand: doCreateCollectionCommand, doGetCollectionCommand: doGetCollectionCommand, doDeleteDatabaseCommand: doDeleteDatabaseCommand, doDeleteCollectionCommand: doDeleteCollectionCommand, doDeleteDocumentCommand: doDeleteDocumentCommand, doPostCollectionCommand: doPostCollectionCommand, doPostDatabaseCommand: doPostDatabaseCommand, doPatchDocumentCommand: doPatchDocumentCommand}
 }

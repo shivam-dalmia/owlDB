@@ -193,22 +193,22 @@ func TestHttpSequences(t *testing.T) {
 		{name: "Get a non existent document",
 			commands: []testCommand{
 				{"/v1/db4", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db4\"}")},
-				{"/v1/db4/doc", "GET", "", http.StatusNotFound, compareBytes("\"document does not exist\"")},
+				{"/v1/db4/doc", "GET", "", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Get a non existent document from a non existent database",
 			commands: []testCommand{
-				{"/v1/db5/doc", "GET", "", http.StatusNotFound, compareBytes("\"database does not exist\"")},
+				{"/v1/db5/doc", "GET", "", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Get non existent documents from a non existent database",
 			commands: []testCommand{
-				{"/v1/db6/", "GET", "", http.StatusNotFound, compareBytes("\"database does not exist\"")},
+				{"/v1/db6/", "GET", "", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Put document into a non existent database",
 			commands: []testCommand{
-				{"/v1/db7/doc", "PUT", "", http.StatusNotFound, compareBytes("\"database does not exist\"")},
+				{"/v1/db7/doc", "PUT", "", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
 			},
 		},
 		{name: "Document creation and replacement give different codes",
@@ -313,12 +313,12 @@ func TestHttpSequences(t *testing.T) {
 		{name: "Patch a document that dosen't exist",
 			commands: []testCommand{
 				{"/v1/db20", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db20\"}")},
-				{"/v1/db20/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"document does not exist\"")},
+				{"/v1/db20/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Patch a document in a nonexistent database",
 			commands: []testCommand{
-				{"/v1/db21/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"database does not exist\"")},
+				{"/v1/db21/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Add a collection",
@@ -380,7 +380,7 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db27/doc2", "PUT", "{\"key\":\"value2\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db27/doc2\"}")},
 				{"/v1/db27/", "GET", "", http.StatusOK, compareDocsList([]string{"doc", "doc2"}, []string{"{\"key\":\"value\"}", "{\"key\":\"value2\"}"})},
 				{"/v1/db27/doc", "DELETE", "", http.StatusNoContent, compareBytes("")},
-				{"/v1/db27/doc", "GET", "", http.StatusNotFound, compareBytes("\"document does not exist\"")},
+				{"/v1/db27/doc", "GET", "", http.StatusNotFound, compareBytes("\"not found\"")},
 				{"/v1/db27/", "GET", "", http.StatusOK, compareDocsList([]string{"doc2"}, []string{"{\"key\":\"value2\"}"})},
 				{"/v1/db27/doc", "DELETE", "", http.StatusNotFound, compareBytes("\"unable to remove document, doc not found\"")},
 			},
@@ -393,8 +393,8 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db28/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db28/doc/col/doc\"}")},
 				{"/v1/db28/doc/col/doc", "GET", "{}", http.StatusOK, compareDocs("doc/col/doc", "{\"key\":\"value\"}")},
 				{"/v1/db28/doc/col/", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
-				{"/v1/db28/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"didnt find col\"")},
-				{"/v1/db28/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"collection does not exist\"")},
+				{"/v1/db28/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"not found\"")},
+				{"/v1/db28/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
 				{"/v1/db28/doc", "GET", "{}", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
 			},
 		},
@@ -406,13 +406,13 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db29/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db29/doc/col/doc\"}")},
 				{"/v1/db29/doc/col/doc", "GET", "{}", http.StatusOK, compareDocs("doc/col/doc", "{\"key\":\"value\"}")},
 				{"/v1/db29/doc/col/", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
-				{"/v1/db29/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"didnt find col\"")},
-				{"/v1/db29/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"collection does not exist\"")},
+				{"/v1/db29/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"not found\"")},
+				{"/v1/db29/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
 				{"/v1/db29/doc", "GET", "{}", http.StatusOK, compareDocs("doc", "{\"key\":\"value\"}")},
 				{"/v1/db29", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
-				{"/v1/db29/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"database does not exist\"")},
-				{"/v1/db29/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"database does not exist\"")},
-				{"/v1/db29/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"database does not exist\"")},
+				{"/v1/db29/doc/col/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"not found\"")},
+				{"/v1/db29/doc/col/doc", "PUT", "{\"key\":\"value\"}", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
+				{"/v1/db29/doc", "GET", "{}", http.StatusNotFound, compareBytes("\"not found\"")},
 			},
 		},
 		{name: "Post and get a document",
@@ -475,7 +475,7 @@ func TestHttpSequences(t *testing.T) {
 	for _, ltt := range tests {
 		t.Run(ltt.name, func(t *testing.T) {
 			local_commands := ltt.commands
-			// t.Parallel()
+			t.Parallel()
 			for j, tt := range local_commands {
 				ans, err := testReq(port, tt.path, tt.method, tt.body, "", t)
 				if err != nil {
@@ -679,7 +679,7 @@ func TestHttpSubscriptions(t *testing.T) {
 			local_commands := ltt.commands
 			expectedLog := ltt.expectedSubLog
 			subLog := make([][]byte, 0)
-			// t.Parallel()
+			t.Parallel()
 			for j, tt := range local_commands {
 				var ans *http.Response
 				var err error

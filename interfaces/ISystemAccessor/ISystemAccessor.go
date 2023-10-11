@@ -31,6 +31,7 @@ type PutDocumentCommand interface {
 	GetPather
 	GetContents() json.RawMessage
 	GetUser() string
+	GetTimestamp() int64
 }
 type PatchCommand interface {
 	GetOp() PATCHoperations
@@ -40,6 +41,7 @@ type PatchCommand interface {
 type PatchDocumentCommand interface {
 	GetPather
 	GetPatchCommands() []PatchCommand
+	GetUser() string
 }
 type SseContext interface {
 	http.ResponseWriter

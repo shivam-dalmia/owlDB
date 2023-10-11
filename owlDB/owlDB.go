@@ -53,7 +53,7 @@ func (s *System) DeleteDatabase(name string) error {
 func (s *System) GetDatabase(name string) (*Database, error) {
 	value, exists := s.databases.Find(name)
 	if !exists {
-		return nil, errors.New("database does not exist")
+		return nil, errors.New("not found")
 	}
 	return value, nil
 }
@@ -74,7 +74,7 @@ func NewDatabase(documents concurrentList.SkipList[string, IDocument.IDocument],
 }
 
 // Creates a new document and adds it to the database
-func (d *Database) AddDocument(path string, name string, contents []byte, user string) (bool, error) {
+func (d *Database) UpdateDocument(path string, name string, contents []byte, user string, timestamp int64) (bool, error) {
 	// Validate document contents against JSON schema
 	valid, err := d.schema.ValidateDocument(contents)
 	if err != nil {
@@ -87,15 +87,26 @@ func (d *Database) AddDocument(path string, name string, contents []byte, user s
 
 	check := func(name string, currValue IDocument.IDocument, exists bool) (IDocument.IDocument, error) {
 		if exists {
-			currValue.SetContents(contents, user)
-			return currValue, nil
+			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
+				currValue.SetContents(contents, user)
+				return currValue, nil
+			} else {
+				return nil, fmt.Errorf("pre-condition timestamp %d doesn't match current timestamp %d", timestamp, currValue.GetMeta().LastModifiedAt)
+			}
 		} else {
-			return d.fac.NewDocument(path, contents, user, d, d.schema), nil
+			if timestamp == 0 {
+				return d.fac.NewDocument(path, contents, user, d, d.schema), nil
+			} else {
+				return nil, fmt.Errorf("not found")
+			}
 		}
 	}
 
 	replaced, err := d.documents.Upsert(name, check)
 	if err != nil {
+		if _, f := d.documents.Find(name); f {
+			return true, err
+		}
 		return false, err
 	}
 	return replaced, nil
