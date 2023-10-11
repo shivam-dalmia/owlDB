@@ -4,93 +4,74 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
+	"math"
+	"os"
 	"time"
+
+	"log/slog"
 )
 
-type Authenticator struct {
-	tokensToUsers map[*token]string
+type expiryAuthenticator struct {
+	tokensToUsers map[string]tokenData
+	now           func() int64
 }
 
-type token struct {
-	tokenVal  string
-	createdAt int64
+type tokenData struct {
+	user      string
+	expiresAt int64
 }
 
-func New() Authenticator {
-	return Authenticator{map[*token]string{}}
+func NewEAuth() expiryAuthenticator {
+	return expiryAuthenticator{make(map[string]tokenData), func() int64 { return time.Now().UnixMilli() }}
 }
 
-func Options(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Allow", "GET,POST,PUT,DELETE,OPTIONS")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	w.WriteHeader(http.StatusOK)
+func (a *expiryAuthenticator) testFastForward() {
+	a.now = func() int64 { return math.MaxInt64 }
 }
 
-func (authenticator *Authenticator) HandleAuth(w http.ResponseWriter, r *http.Request) {
-	slog.Info("HandleAuth: in HandleAuth!")
-
-	if r.Method == http.MethodOptions {
-		Options(w, r)
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPost:
-		authenticator.httpLogin(w, r)
-		
-	case http.MethodOptions:
-
-	}
-	slog.Info("HandleAuth: finished handling!")
-}
-
-func (authenticator *Authenticator) httpLogin(w http.ResponseWriter, r *http.Request) {
-	slog.Info("httpLogin: in httpLogin!")
-
-	// Read request body containing username
-	contents, err := io.ReadAll(r.Body)
-	defer r.Body.Close()
-	if err != nil {
-		slog.Error("httpLogin: error reading username in request body")
-		http.Error(w, `"failed to read username from POST request"`, http.StatusBadRequest)
-		return
-	}
-	slog.Info("httpLogin: read POST login request", "username contents", contents)
-
-	// Unmarshal request body and retrieve username
-	var userData map[string]string
-	err = json.Unmarshal(contents, &userData)
-
-	slog.Info("httpLogin: unmarshaled request body", "username contents", userData)
-
-	var username string
-	for _, value := range userData {
-		username = value
-		break
-	}
-
-	slog.Info("httpLogin: got username", "username", username)
-	// generating random token and adding the token and username pair to the authenticator
+func (a expiryAuthenticator) AddUser(user string) string {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
 		slog.Error("httpLogin: error generating random token")
-		http.Error(w, `"Unable to generate random token"`, http.StatusBadRequest)
 	}
-	newToken := &token{tokenVal: hex.EncodeToString(b)[:15], createdAt: time.Now().UnixMilli()}
-	authenticator.tokensToUsers[newToken] = username
+	newTokenData := tokenData{user: user, expiresAt: a.now() + time.Hour.Milliseconds()}
+	tok := hex.EncodeToString(b)[:15]
+	a.tokensToUsers[tok] = newTokenData
+	return tok
+}
 
-	slog.Info("httpLogin: added token and username to map", "newToken", newToken)
+func (a expiryAuthenticator) CheckToken(token string) (string, bool) {
+	tokenData, present := a.tokensToUsers[token]
+	if !present {
+		return "", false
+	}
+	if tokenData.expiresAt < a.now() {
+		a.Delete(token)
+		return "", false
+	}
+	return tokenData.user, true
+}
 
-	tokenMap := map[string]string{"token": newToken.tokenVal}
-	jsonResp, err := json.Marshal(tokenMap)
+func (a expiryAuthenticator) Delete(token string) {
+	delete(a.tokensToUsers, token)
+}
 
-	slog.Info("httpLogin: marshaled into json", "response", jsonResp)
-	w.Header().Set("content-type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	w.Write(jsonResp)
+func (a expiryAuthenticator) LoadTokens(tokenFile string) error {
+	if tokenFile == "" {
+		return nil
+	}
+	bytes, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return err
+	}
+	var namesToToks map[string]string
+	err = json.Unmarshal(bytes, &namesToToks)
+	if err != nil {
+		return err
+	}
+
+	for name, token := range namesToToks {
+		a.tokensToUsers[token] = tokenData{user: name, expiresAt: a.now() + (time.Hour.Milliseconds() * 24)}
+	}
+	return nil
 }

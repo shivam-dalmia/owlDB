@@ -8,22 +8,22 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/concurrentList"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/concurrentList"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
+	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
 // Concrete implementation of the overarching system
 type System struct {
 	databases concurrentList.SkipList[string, *Database]
-	fac       document.IDocumentFactory
-	schema    document.SchemaValidator
+	fac       subscribeabledocument.DocumentFactory
+	schema    subscribeabledocument.SchemaValidator
 }
 
 // System constructor
-func NewSystem(databases concurrentList.SkipList[string, *Database], schema document.SchemaValidator, fac document.IDocumentFactory) *System {
+func NewSystem(databases concurrentList.SkipList[string, *Database], schema subscribeabledocument.SchemaValidator, fac subscribeabledocument.DocumentFactory) *System {
 	s := System{databases: databases, fac: fac, schema: schema}
 	return &s
 }
@@ -34,7 +34,7 @@ func (s *System) CreateDatabase(name string) error {
 		if exists {
 			return currValue, fmt.Errorf("unable to create database, %s already exists", name)
 		} else {
-			return NewDatabase(skiplist.New[string, IDocument.IDocument](), s.schema, s.fac), nil
+			return NewDatabase(skiplist.New[string, document.Document](), s.schema, s.fac), nil
 		}
 	}
 	_, err := s.databases.Upsert(name, check)
@@ -60,16 +60,16 @@ func (s *System) GetDatabase(name string) (*Database, error) {
 
 // Concrete implementation of a database
 type Database struct {
-	documents          concurrentList.SkipList[string, IDocument.IDocument]
-	fac                document.IDocumentFactory
-	subscriber         document.SseSender
-	subscriberInterval ISystemAccessor.Interval
-	schema             document.SchemaValidator
+	documents          concurrentList.SkipList[string, document.Document]
+	fac                subscribeabledocument.DocumentFactory
+	subscriber         subscribeabledocument.SseSender
+	subscriberInterval systemAccessor.Interval
+	schema             subscribeabledocument.SchemaValidator
 }
 
 // Database constructor
-func NewDatabase(documents concurrentList.SkipList[string, IDocument.IDocument], schema document.SchemaValidator, fac document.IDocumentFactory) *Database {
-	d := Database{documents: documents, fac: fac, schema: schema, subscriber: document.NoSubscriber{}, subscriberInterval: ISystemAccessor.Interval{"", ""}}
+func NewDatabase(documents concurrentList.SkipList[string, document.Document], schema subscribeabledocument.SchemaValidator, fac subscribeabledocument.DocumentFactory) *Database {
+	d := Database{documents: documents, fac: fac, schema: schema, subscriber: subscribeabledocument.NoSubscriber{}, subscriberInterval: systemAccessor.Interval{"", ""}}
 	return &d
 }
 
@@ -85,7 +85,7 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		return false, errors.New("document does not confrom to the JSON schema")
 	}
 
-	check := func(name string, currValue IDocument.IDocument, exists bool) (IDocument.IDocument, error) {
+	check := func(name string, currValue document.Document, exists bool) (document.Document, error) {
 		if exists {
 			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
 				currValue.SetContents(contents, user)
@@ -117,17 +117,17 @@ func (d *Database) DeleteDocument(name string) error {
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
-	doc.(IDocument.IDocument).Delete()
+	doc.(document.Document).Delete()
 	return nil
 }
 
 // Initializes an empty document
-func (s *System) EmptyDoc() IDocument.IDocument {
+func (s *System) EmptyDoc() document.Document {
 	return s.fac.NewDocument("", []byte(""), "", &Database{}, s.schema)
 }
 
 // Retrieves a document from the database
-func (d *Database) GetDocument(name string) (IDocument.IDocument, error) {
+func (d *Database) GetDocument(name string) (document.Document, error) {
 	value, ok := d.documents.Find(name)
 	if !ok {
 		return d.fac.NewDocument("", []byte("{}"), "", d, d.schema), errors.New("database not found")
@@ -136,7 +136,7 @@ func (d *Database) GetDocument(name string) (IDocument.IDocument, error) {
 }
 
 // Retrieves all the documents of the database
-func (d *Database) GetAllDocumentsInInterval(interval ISystemAccessor.Interval) ([]IDocument.IDocument, error) {
+func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) ([]document.Document, error) {
 	if d.documents == nil {
 		return nil, fmt.Errorf("no documents")
 	}
@@ -145,7 +145,7 @@ func (d *Database) GetAllDocumentsInInterval(interval ISystemAccessor.Interval) 
 		return nil, err
 	}
 
-	var docs []IDocument.IDocument
+	var docs []document.Document
 	for doc := range docsWithNames {
 		docs = append(docs, docsWithNames[doc].Value)
 	}
@@ -161,9 +161,9 @@ func (d *Database) SendUpdateStatus() {
 	docs, _ := d.GetAllDocumentsInInterval(d.subscriberInterval)
 	for _, doc := range docs {
 		ret, err := json.Marshal(struct {
-			Path string             `json:"path"`
-			Doc  json.RawMessage    `json:"doc"`
-			Meta IDocument.Metadata `json:"meta"`
+			Path string            `json:"path"`
+			Doc  json.RawMessage   `json:"doc"`
+			Meta document.Metadata `json:"meta"`
 		}{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
 		if err != nil {
 			slog.Error(err.Error())
@@ -173,16 +173,16 @@ func (d *Database) SendUpdateStatus() {
 	}
 }
 
-func (d *Database) Subscribe(subscriber document.SseContext, interval ISystemAccessor.Interval) {
-	sub := document.Sub{subscriber}
+func (d *Database) Subscribe(subscriber subscribeabledocument.SseContext, interval systemAccessor.Interval) {
+	sub := subscribeabledocument.Sub{subscriber}
 	d.subscriber = sub
 	d.subscriberInterval = interval
 	go func() {
 		<-subscriber.Done()
 		select {
 		case <-d.subscriber.Context().Done():
-			d.subscriber = document.NoSubscriber{}
-			d.subscriberInterval = ISystemAccessor.Interval{"", ""}
+			d.subscriber = subscribeabledocument.NoSubscriber{}
+			d.subscriberInterval = systemAccessor.Interval{"", ""}
 		default:
 			return
 		}

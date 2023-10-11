@@ -8,8 +8,8 @@ import (
 	"log/slog"
 
 	hashstring "github.com/RICE-COMP318-FALL23/owldb-p1group11/hashString"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
 )
 
@@ -26,19 +26,19 @@ type databaseSystemAccessor struct {
 	system                    *owlDB.System
 	databaseResponse          <-chan any
 	errchan                   <-chan error
-	subscribe                 chan<- ISystemAccessor.SseContext
-	doCreateDatabaseCommand   chan<- ISystemAccessor.GetPather
-	doDeleteDatabaseCommand   chan<- ISystemAccessor.GetPather
-	doCreateCollectionCommand chan<- ISystemAccessor.GetPather
-	doDeleteCollectionCommand chan<- ISystemAccessor.GetPather
-	doGetDatabaseCommand      chan<- ISystemAccessor.GetCollectionCommand
-	doGetCollectionCommand    chan<- ISystemAccessor.GetCollectionCommand
-	doPutDocumentCommand      chan<- ISystemAccessor.PutDocumentCommand
-	doGetDocumentCommand      chan<- ISystemAccessor.GetPather
-	doDeleteDocumentCommand   chan<- ISystemAccessor.GetPather
-	doPostCollectionCommand   chan<- ISystemAccessor.PutDocumentCommand
-	doPostDatabaseCommand     chan<- ISystemAccessor.PutDocumentCommand
-	doPatchDocumentCommand    chan<- ISystemAccessor.PatchDocumentCommand
+	subscribe                 chan<- systemAccessor.SseContext
+	doCreateDatabaseCommand   chan<- systemAccessor.GetPather
+	doDeleteDatabaseCommand   chan<- systemAccessor.GetPather
+	doCreateCollectionCommand chan<- systemAccessor.GetPather
+	doDeleteCollectionCommand chan<- systemAccessor.GetPather
+	doGetDatabaseCommand      chan<- systemAccessor.GetCollectionCommand
+	doGetCollectionCommand    chan<- systemAccessor.GetCollectionCommand
+	doPutDocumentCommand      chan<- systemAccessor.PutDocumentCommand
+	doGetDocumentCommand      chan<- systemAccessor.GetPather
+	doDeleteDocumentCommand   chan<- systemAccessor.GetPather
+	doPostCollectionCommand   chan<- systemAccessor.PutDocumentCommand
+	doPostDatabaseCommand     chan<- systemAccessor.PutDocumentCommand
+	doPatchDocumentCommand    chan<- systemAccessor.PatchDocumentCommand
 }
 
 // Since all channels are unbuffered and  we block on sending,
@@ -50,28 +50,28 @@ type databaseSystemAccessor struct {
 // to make a response channel for every type, and would be functionally the same as
 // asserting the any). These methods contain the any in this package only, so we will
 // be okay.
-func (s databaseSystemAccessor) CreateDatabaseCommand(path ISystemAccessor.GetPather) (err error) {
+func (s databaseSystemAccessor) CreateDatabaseCommand(path systemAccessor.GetPather) (err error) {
 	s.doCreateDatabaseCommand <- path
 	err = <-s.errchan
 	<-s.databaseResponse
 	return
 }
 
-func (s databaseSystemAccessor) DeleteDatabaseCommand(path ISystemAccessor.GetPather) (err error) {
+func (s databaseSystemAccessor) DeleteDatabaseCommand(path systemAccessor.GetPather) (err error) {
 	s.doDeleteDatabaseCommand <- path
 	err = <-s.errchan
 	<-s.databaseResponse
 	return
 }
 
-func (s databaseSystemAccessor) CreateCollectionCommand(path ISystemAccessor.GetPather) (err error) {
+func (s databaseSystemAccessor) CreateCollectionCommand(path systemAccessor.GetPather) (err error) {
 	s.doCreateCollectionCommand <- path
 	err = <-s.errchan
 	<-s.databaseResponse
 	return
 }
 
-func (s databaseSystemAccessor) DeleteCollectionCommand(path ISystemAccessor.GetPather) (err error) {
+func (s databaseSystemAccessor) DeleteCollectionCommand(path systemAccessor.GetPather) (err error) {
 	s.doDeleteCollectionCommand <- path
 	err = <-s.errchan
 	<-s.databaseResponse
@@ -79,72 +79,72 @@ func (s databaseSystemAccessor) DeleteCollectionCommand(path ISystemAccessor.Get
 }
 
 type intervalGet struct {
-	ISystemAccessor.GetPather
-	interval ISystemAccessor.Interval
+	systemAccessor.GetPather
+	interval systemAccessor.Interval
 }
 
-func (i intervalGet) GetInterval() ISystemAccessor.Interval {
+func (i intervalGet) GetInterval() systemAccessor.Interval {
 	return i.interval
 }
 
-func (s databaseSystemAccessor) GetDatabaseCommand(path ISystemAccessor.GetPather, subscribe bool, stream ISystemAccessor.SseContext, interval ISystemAccessor.Interval) (docs []IDocument.IDocument, err error) {
+func (s databaseSystemAccessor) GetDatabaseCommand(path systemAccessor.GetPather, subscribe bool, stream systemAccessor.SseContext, interval systemAccessor.Interval) (docs []document.Document, err error) {
 	s.doGetDatabaseCommand <- intervalGet{path, interval}
 	if subscribe {
 		s.subscribe <- stream
 	} else {
 		s.subscribe <- nil
 	}
-	err, docs = (<-s.errchan), (<-s.databaseResponse).([]IDocument.IDocument)
+	err, docs = (<-s.errchan), (<-s.databaseResponse).([]document.Document)
 	return
 }
 
-func (s databaseSystemAccessor) GetCollectionCommand(path ISystemAccessor.GetPather, subscribe bool, stream ISystemAccessor.SseContext, interval ISystemAccessor.Interval) (docs []IDocument.IDocument, err error) {
+func (s databaseSystemAccessor) GetCollectionCommand(path systemAccessor.GetPather, subscribe bool, stream systemAccessor.SseContext, interval systemAccessor.Interval) (docs []document.Document, err error) {
 	s.doGetCollectionCommand <- intervalGet{path, interval}
 	if subscribe {
 		s.subscribe <- stream
 	} else {
 		s.subscribe <- nil
 	}
-	err, docs = (<-s.errchan), (<-s.databaseResponse).([]IDocument.IDocument)
+	err, docs = (<-s.errchan), (<-s.databaseResponse).([]document.Document)
 	return
 }
 
-func (s databaseSystemAccessor) PutDocumentCommand(command ISystemAccessor.PutDocumentCommand) (replaced bool, err error) {
+func (s databaseSystemAccessor) PutDocumentCommand(command systemAccessor.PutDocumentCommand) (replaced bool, err error) {
 	s.doPutDocumentCommand <- command
 	err, replaced = <-s.errchan, (<-s.databaseResponse).(bool)
 	return
 }
 
-func (s databaseSystemAccessor) GetDocumentCommand(path ISystemAccessor.GetPather, subscribe bool, stream ISystemAccessor.SseContext) (doc IDocument.IDocument, err error) {
+func (s databaseSystemAccessor) GetDocumentCommand(path systemAccessor.GetPather, subscribe bool, stream systemAccessor.SseContext) (doc document.Document, err error) {
 	s.doGetDocumentCommand <- path
 	if subscribe {
 		s.subscribe <- stream
 	} else {
 		s.subscribe <- nil
 	}
-	err, doc = <-s.errchan, (<-s.databaseResponse).(IDocument.IDocument)
+	err, doc = <-s.errchan, (<-s.databaseResponse).(document.Document)
 	return
 }
 
-func (s databaseSystemAccessor) PatchDocumentCommand(command ISystemAccessor.PatchDocumentCommand) (attempted bool, err error) {
+func (s databaseSystemAccessor) PatchDocumentCommand(command systemAccessor.PatchDocumentCommand) (attempted bool, err error) {
 	s.doPatchDocumentCommand <- command
 	err, attempted = <-s.errchan, (<-s.databaseResponse).(bool)
 	return
 }
 
-func (s databaseSystemAccessor) DeleteDocumentCommand(path ISystemAccessor.GetPather) (err error) {
+func (s databaseSystemAccessor) DeleteDocumentCommand(path systemAccessor.GetPather) (err error) {
 	s.doDeleteDocumentCommand <- path
 	err = <-s.errchan
 	<-s.databaseResponse
 	return
 }
 
-func (s databaseSystemAccessor) PostCollectionCommand(command ISystemAccessor.PutDocumentCommand) (name string, err error) {
+func (s databaseSystemAccessor) PostCollectionCommand(command systemAccessor.PutDocumentCommand) (name string, err error) {
 	s.doPostCollectionCommand <- command
 	err, name = <-s.errchan, (<-s.databaseResponse).(string)
 	return
 }
-func (s databaseSystemAccessor) PostDatabaseCommand(command ISystemAccessor.PutDocumentCommand) (name string, err error) {
+func (s databaseSystemAccessor) PostDatabaseCommand(command systemAccessor.PutDocumentCommand) (name string, err error) {
 	s.doPostDatabaseCommand <- command
 	err, name = <-s.errchan, (<-s.databaseResponse).(string)
 	return
@@ -195,19 +195,19 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 	// Make channels that are all unbuffered, we rely on the blocking to synchronize commands and responses
 	status := make(chan any)
 	errchan := make(chan error)
-	subscribe := make(chan ISystemAccessor.SseContext)
-	doCreateDatabaseCommand := make(chan ISystemAccessor.GetPather)
-	doCreateCollectionCommand := make(chan ISystemAccessor.GetPather)
-	doDeleteDatabaseCommand := make(chan ISystemAccessor.GetPather)
-	doDeleteDocumentCommand := make(chan ISystemAccessor.GetPather)
-	doDeleteCollectionCommand := make(chan ISystemAccessor.GetPather)
-	doGetDatabaseCommand := make(chan ISystemAccessor.GetCollectionCommand)
-	doGetCollectionCommand := make(chan ISystemAccessor.GetCollectionCommand)
-	doPutDocumentCommand := make(chan ISystemAccessor.PutDocumentCommand)
-	doGetDocumentCommand := make(chan ISystemAccessor.GetPather)
-	doPostDatabaseCommand := make(chan ISystemAccessor.PutDocumentCommand)
-	doPostCollectionCommand := make(chan ISystemAccessor.PutDocumentCommand)
-	doPatchDocumentCommand := make(chan ISystemAccessor.PatchDocumentCommand)
+	subscribe := make(chan systemAccessor.SseContext)
+	doCreateDatabaseCommand := make(chan systemAccessor.GetPather)
+	doCreateCollectionCommand := make(chan systemAccessor.GetPather)
+	doDeleteDatabaseCommand := make(chan systemAccessor.GetPather)
+	doDeleteDocumentCommand := make(chan systemAccessor.GetPather)
+	doDeleteCollectionCommand := make(chan systemAccessor.GetPather)
+	doGetDatabaseCommand := make(chan systemAccessor.GetCollectionCommand)
+	doGetCollectionCommand := make(chan systemAccessor.GetCollectionCommand)
+	doPutDocumentCommand := make(chan systemAccessor.PutDocumentCommand)
+	doGetDocumentCommand := make(chan systemAccessor.GetPather)
+	doPostDatabaseCommand := make(chan systemAccessor.PutDocumentCommand)
+	doPostCollectionCommand := make(chan systemAccessor.PutDocumentCommand)
+	doPatchDocumentCommand := make(chan systemAccessor.PatchDocumentCommand)
 
 	// Spawn the servicer
 	go func() {
@@ -288,7 +288,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 			case command := <-doGetDatabaseCommand:
 				subscriber := <-subscribe
 				d, err := s.GetDatabase(command.GetPath()[1])
-				docs := make([]IDocument.IDocument, 0)
+				docs := make([]document.Document, 0)
 
 				if err != nil {
 					errchan <- err
@@ -311,7 +311,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				subscriber := <-subscribe
 				path := command.GetPath()
 				c, err := s.FollowPathToCollection(path[1:])
-				docs := make([]IDocument.IDocument, 0)
+				docs := make([]document.Document, 0)
 				if err != nil {
 					errchan <- err
 					status <- docs
@@ -395,7 +395,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				status <- doc
 			case command := <-doPatchDocumentCommand:
 				path := command.GetPath()
-				var doc IDocument.IDocument
+				var doc document.Document
 				var err error
 				if doc, err = s.FollowPathToDocument(path[1:]); err != nil {
 					errchan <- err

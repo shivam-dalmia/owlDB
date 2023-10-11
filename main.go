@@ -12,10 +12,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/auth"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
@@ -34,10 +35,11 @@ func main() {
 	var err error
 	// Your code goes here.
 	var schemaFileName string
+	var tokenFileName string
 
 	var pFlag = flag.Int("p", 3318, "port to listen on")
 	flag.StringVar(&schemaFileName, "s", "", "JSON schema file that must be used to validate all documents in the database")
-	var _ = flag.String("t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
+	flag.StringVar(&tokenFileName, "t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
 	flag.Parse()
 
 	port = *pFlag
@@ -47,8 +49,11 @@ func main() {
 		slog.Error(err.Error())
 	}
 	systemSkipList := skiplist.New[string, *owlDB.Database]()
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
-		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
+	auther := auth.NewEAuth()
+	auther.LoadTokens(tokenFileName)
+	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
+		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
+	server.Handler = router
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.
 	// Note that you must actually initialize 'server' and 'port'

@@ -1,5 +1,5 @@
 // This file contains an interface representing a document as well as a concrete Metadata implementation.
-package IDocument
+package document
 
 import "encoding/json"
 
@@ -12,7 +12,7 @@ type Metadata struct {
 }
 
 // Interface that captures the abilities to modify/access document components
-type IDocument interface {
+type Document interface {
 	GetRelativePath() string
 	GetContents() json.RawMessage
 	GetMeta() Metadata

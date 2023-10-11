@@ -11,10 +11,11 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 )
 
 // # Types
@@ -60,12 +61,12 @@ func (d putDoc) GetUser() string {
 }
 
 type patch struct {
-	Op          ISystemAccessor.PATCHoperations `json:"op"`
-	JsonPointer string                          `json:"path"`
-	Value       json.RawMessage                 `json:"value"`
+	Op          systemAccessor.PATCHoperations `json:"op"`
+	JsonPointer string                         `json:"path"`
+	Value       json.RawMessage                `json:"value"`
 }
 
-func (p patch) GetOp() ISystemAccessor.PATCHoperations {
+func (p patch) GetOp() systemAccessor.PATCHoperations {
 	return p.Op
 }
 func (p patch) GetJsonPointer() string {
@@ -75,14 +76,14 @@ func (p patch) GetValue() json.RawMessage {
 	return p.Value
 }
 
-type patches []ISystemAccessor.PatchCommand
+type patches []systemAccessor.PatchCommand
 
-func (p patches) GetPatchCommands() []ISystemAccessor.PatchCommand {
+func (p patches) GetPatchCommands() []systemAccessor.PatchCommand {
 	return p
 }
 
 type PatchCommand struct {
-	ISystemAccessor.GetPather
+	systemAccessor.GetPather
 	patches
 	user string
 }
@@ -91,17 +92,24 @@ func (p PatchCommand) GetUser() string {
 	return p.user
 }
 
+type Authenticator interface {
+	AddUser(user string) string
+	CheckToken(token string) (string, bool)
+	Delete(token string)
+}
+
 // An owlDBRouter has a serveHTTP method and routes each request to the correct handlers
 type owlDBRouter struct {
-	parser         PathParser                     // the router method needs a way to parse paths into tokens
-	systemAccessor ISystemAccessor.SystemAccessor // provides safe concurrent access to the underlying data structures used for storage
+	parser         PathParser                    // the router method needs a way to parse paths into tokens
+	systemAccessor systemAccessor.SystemAccessor // provides safe concurrent access to the underlying data structures used for storage
+	authToks       Authenticator
 }
 
 // NewOwlDBRouter constructs an owlDBRouter with the injected dependencies
 // - parser accepts an interface that can parse a path string into a list of tokens
 // - sa is an interface that provides concurrent access to an underlying storage system
-func NewOwlDBRouter(parser PathParser, sa ISystemAccessor.SystemAccessor) (oMux *owlDBRouter) {
-	oMux = &owlDBRouter{parser, sa}
+func NewOwlDBRouter(parser PathParser, sa systemAccessor.SystemAccessor, a Authenticator) (oMux *owlDBRouter) {
+	oMux = &owlDBRouter{parser, sa, a}
 	return
 }
 
@@ -114,8 +122,51 @@ func (o owlDBRouter) handleAuth(w http.ResponseWriter, r *http.Request, path []s
 
 	switch r.Method {
 	case http.MethodPost:
+		slog.Info("httpLogin: in httpLogin!")
+
+		// Read request body containing username
+		contents, err := io.ReadAll(r.Body)
+		defer r.Body.Close()
+		if err != nil {
+			slog.Error("httpLogin: error reading username in request body")
+			http.Error(w, `"failed to read username from POST request"`, http.StatusBadRequest)
+			return
+		}
+		slog.Info("httpLogin: read POST login request", "username contents", contents)
+
+		// Unmarshal request body and retrieve username
+		var userData map[string]string
+		err = json.Unmarshal(contents, &userData)
+		if err != nil {
+			slog.Error("httpLogin: error generating random token")
+			http.Error(w, `"Bad request body"`, http.StatusBadRequest)
+		}
+
+		slog.Info("httpLogin: unmarshaled request body", "username contents", userData)
+
+		var username string
+		for _, value := range userData {
+			username = value
+			break
+		}
+
+		slog.Info("httpLogin: got username", "username", username)
+		// generating random token and adding the token and username pair to the authenticator
+		tok := o.authToks.AddUser(username)
+		slog.Info("httpLogin: added token and username to map", "newToken", tok)
+
+		tokenMap := map[string]string{"token": tok}
+		jsonResp, _ := json.Marshal(tokenMap)
+
+		slog.Info("httpLogin: marshaled into json", "response", jsonResp)
+		w.Header().Set("content-type", "application/json")
 		w.WriteHeader(http.StatusOK)
+		w.Write(jsonResp)
 	case http.MethodDelete:
+		reqToken := r.Header.Get("Authorization")
+		splitToken := strings.Split(reqToken, "Bearer ")
+		reqToken = splitToken[1]
+		o.authToks.Delete(reqToken)
 		w.WriteHeader(http.StatusOK)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -172,7 +223,7 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 }
 
 // handleDatabaseSlash takes care of paths of the form /v1/<database>/
-func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path) {
+func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -204,7 +255,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 			w.Write(errStr)
 			break
 		}
-		interval := ISystemAccessor.Interval{string(matches[1]), string(matches[2])}
+		interval := systemAccessor.Interval{string(matches[1]), string(matches[2])}
 
 		c := &struct {
 			http.ResponseWriter
@@ -229,16 +280,16 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 
 		// If the get is successful we build the response
 		rets := make([]struct {
-			Path string             `json:"path"`
-			Doc  json.RawMessage    `json:"doc"`
-			Meta IDocument.Metadata `json:"meta"`
+			Path string            `json:"path"`
+			Doc  json.RawMessage   `json:"doc"`
+			Meta document.Metadata `json:"meta"`
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
-				Path string             `json:"path"`
-				Doc  json.RawMessage    `json:"doc"`
-				Meta IDocument.Metadata `json:"meta"`
+				Path string            `json:"path"`
+				Doc  json.RawMessage   `json:"doc"`
+				Meta document.Metadata `json:"meta"`
 			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
@@ -257,7 +308,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		// This command requires us to get more than the request path
 		body, _ := io.ReadAll(r.Body)
 		// ask the concurrent system accessor to create/replace our document
-		name, err := o.systemAccessor.PostDatabaseCommand(putDoc{path: path, contents: body, user: "test user"})
+		name, err := o.systemAccessor.PostDatabaseCommand(putDoc{path: path, contents: body, user: user})
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
@@ -285,7 +336,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 }
 
 // handleCollectionSlash takes care of paths of the form /v1/<database>/<collection-path>/
-func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path Path) {
+func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -316,7 +367,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 			w.Write(errStr)
 			break
 		}
-		interval := ISystemAccessor.Interval{string(matches[1]), string(matches[2])}
+		interval := systemAccessor.Interval{string(matches[1]), string(matches[2])}
 
 		c := &struct {
 			http.ResponseWriter
@@ -340,16 +391,16 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 
 		// If the get is successful we build the response
 		rets := make([]struct {
-			Path string             `json:"path"`
-			Doc  json.RawMessage    `json:"doc"`
-			Meta IDocument.Metadata `json:"meta"`
+			Path string            `json:"path"`
+			Doc  json.RawMessage   `json:"doc"`
+			Meta document.Metadata `json:"meta"`
 		}, 0)
 
 		for _, d := range docs {
 			rets = append(rets, struct {
-				Path string             `json:"path"`
-				Doc  json.RawMessage    `json:"doc"`
-				Meta IDocument.Metadata `json:"meta"`
+				Path string            `json:"path"`
+				Doc  json.RawMessage   `json:"doc"`
+				Meta document.Metadata `json:"meta"`
 			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
@@ -367,7 +418,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		// This command requires us to get more than the request path
 		body, _ := io.ReadAll(r.Body)
 		// ask the concurrent system accessor to create/replace our document
-		name, err := o.systemAccessor.PostCollectionCommand(putDoc{path: path, contents: body, user: "test user"})
+		name, err := o.systemAccessor.PostCollectionCommand(putDoc{path: path, contents: body, user: user})
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusNotFound)
@@ -430,7 +481,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 }
 
 // handleDocument takes care of paths of the form /v1/<database>/<document-path>
-func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path Path) {
+func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -474,9 +525,9 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		}
 		// if the get succeeded we build the response
 		ret, err := json.Marshal(struct {
-			Path string             `json:"path"`
-			Doc  json.RawMessage    `json:"doc"`
-			Meta IDocument.Metadata `json:"meta"`
+			Path string            `json:"path"`
+			Doc  json.RawMessage   `json:"doc"`
+			Meta document.Metadata `json:"meta"`
 		}{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
 		if err != nil {
 			slog.Warn(err.Error())
@@ -504,7 +555,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		}
 
 		// ask the concurrent system accessor to create/replace our document
-		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: "test user", timestamp: timestamp})
+		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: user, timestamp: timestamp})
 		if err != nil {
 			slog.Warn(err.Error())
 			if replaced {
@@ -559,7 +610,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		for _, c := range unmarsheldBody {
 			commands = append(commands, c)
 		}
-		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands, "test user"})
+		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands, user})
 		if !attempted && err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			errStr, _ := json.Marshal(err.Error())
@@ -597,6 +648,8 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 // handlers themselves switch on request method
 func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL, "Method", r.Method)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	// Immediately send back options, this isn't different per path
 	if r.Method == http.MethodOptions {
@@ -613,6 +666,34 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pathLen := len(path)
 
 	// the only valid path with one token is an auth request
+	if path[0] == "auth" && pathLen == 1 && r.Method == "POST" {
+		o.handleAuth(w, r, path)
+		return
+	}
+
+	reqToken := r.Header.Get("Authorization")
+	if reqToken == "" {
+		w.WriteHeader(http.StatusUnauthorized)
+		errStr, _ := json.Marshal("Unauthorized")
+		w.Write(errStr)
+		return
+	}
+	splitToken := strings.Split(reqToken, "Bearer ")
+	if len(splitToken) != 2 {
+		w.WriteHeader(http.StatusUnauthorized)
+		errStr, _ := json.Marshal("Unauthorized")
+		w.Write(errStr)
+		return
+	}
+	reqToken = splitToken[1]
+	user, ok := o.authToks.CheckToken(reqToken)
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		errStr, _ := json.Marshal("Unauthorized")
+		w.Write(errStr)
+		return
+	}
+
 	if path[0] == "auth" && pathLen == 1 {
 		o.handleAuth(w, r, path)
 		return
@@ -639,18 +720,18 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// this form is a database with a slash at the end
 	if pathLen == 3 && path[2] == "" {
-		o.handleDatabaseSlash(w, r, path[:pathLen-1])
+		o.handleDatabaseSlash(w, r, path[:pathLen-1], user)
 		return
 	}
 
 	// this form is a collection with a slash at the end
 	if path[pathLen-1] == "" {
-		o.handleCollectionSlash(w, r, path[:pathLen-1])
+		o.handleCollectionSlash(w, r, path[:pathLen-1], user)
 		return
 	}
 
 	// anything else is a document (documents don't end with "/", collections do)
-	o.handleDocument(w, r, path)
+	o.handleDocument(w, r, path, user)
 
 }
 
@@ -658,7 +739,7 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func options(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Allow", "GET,POST,PUT,DELETE,PATCH,OPTIONS")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,PATCH,OPTIONS")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID")

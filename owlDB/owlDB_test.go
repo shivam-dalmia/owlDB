@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
@@ -14,8 +14,8 @@ var schema, _ = jsonSchema.NewSchema(schemaFileName)
 
 // check behavior when database does not exist
 func TestGetDatabaseInvalid(t *testing.T) {
-	skipList := skiplist.New[string, Database]()
-	system := NewSystem(skipList, schema, document.DocumentFactoryFunc(document.MakeDocument))
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	_, err := system.GetDatabase("database")
@@ -26,8 +26,8 @@ func TestGetDatabaseInvalid(t *testing.T) {
 
 // check behavior when database does exist
 func TestGetDatabaseValid(t *testing.T) {
-	skipList := skiplist.New[string, Database]()
-	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	_, err := system.GetDatabase("bozo database")
@@ -38,8 +38,8 @@ func TestGetDatabaseValid(t *testing.T) {
 
 // check behavior when document does exist
 func TestGetDocumentValid(t *testing.T) {
-	skipList := skiplist.New[string, Database]()
-	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")
@@ -49,7 +49,7 @@ func TestGetDocumentValid(t *testing.T) {
 		t.Error(err)
 	}
 
-	database.UpdateDocument("", "new doc", contents, "jusancruz")
+	database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
 	_, err = database.GetDocument("new doc")
 	if err != nil {
 		t.Error(err)
@@ -58,8 +58,8 @@ func TestGetDocumentValid(t *testing.T) {
 
 // check behavior when document does not exist
 func TestGetDocumentInvalid(t *testing.T) {
-	skipList := skiplist.New[string, Database]()
-	system := NewSystem(skipList, schema, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")
@@ -68,7 +68,7 @@ func TestGetDocumentInvalid(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	database.UpdateDocument("", "new doc", contents, "jusancruz")
+	database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
 
 	_, err = database.GetDocument("new")
 	if err == nil {
@@ -96,8 +96,8 @@ func TestInvalidUpdateDocument(t *testing.T) {
 		t.Error(err)
 	}
 
-	skipList := skiplist.New[string, Database]()
-	system := NewSystem(skipList, schema2, DocumentFactoryFunc(MakeDocument))
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema2, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
 	system.CreateDatabase("bozo database")
 
 	database, _ := system.GetDatabase("bozo database")
@@ -107,7 +107,7 @@ func TestInvalidUpdateDocument(t *testing.T) {
 		t.Error(err)
 	}
 
-	_, err = database.UpdateDocument("", "new doc", contents, "jusancruz")
+	_, err = database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
 	if err == nil {
 		t.Error(err)
 	}

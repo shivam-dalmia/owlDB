@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/auth"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
@@ -30,15 +31,10 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 }
 
 func serve(skipList *skiplist.SkipList[string, *owlDB.Database], schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
-	// logOpts := &slog.HandlerOptions{
-	// 	Level:     slog.LevelError,
-	// 	AddSource: true,
-	// }
-	// handler := slog.NewTextHandler(os.Stdout, logOpts)
-	// logger := slog.New(handler)
-	// slog.SetDefault(logger)
-
-	server.Handler = httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, document.DocumentFactoryFunc(document.MakeDocument))))
+	auther := auth.NewEAuth()
+	auther.LoadTokens("../auth/toks.json")
+	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
+	server.Handler = router
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
 	go func() {
@@ -55,19 +51,6 @@ func serve(skipList *skiplist.SkipList[string, *owlDB.Database], schema *jsonSch
 func testReq(port int, path string, meth string, body string, auth string, t *testing.T) (resp *http.Response, err error) {
 	client := http.DefaultClient
 	req, _ := http.NewRequest(meth, fmt.Sprintf("http://localhost:%d%s", port, path), strings.NewReader(body))
-	req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", auth))
-	req.Header.Add("content-type", "application/json")
-	resp, err = client.Do(req)
-	if err != nil {
-		err = fmt.Errorf("Failed making request %s", err.Error())
-		return
-	}
-	return
-}
-
-func testSub(port int, path string, meth string, body string, auth string, t *testing.T) (resp *http.Response, err error) {
-	client := http.DefaultClient
-	req, _ := http.NewRequest(meth, fmt.Sprintf("http://localhost:%d%s?mode=subscribe", port, path), strings.NewReader(body))
 	req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", auth))
 	req.Header.Add("content-type", "application/json")
 	resp, err = client.Do(req)
@@ -477,7 +460,7 @@ func TestHttpSequences(t *testing.T) {
 			local_commands := ltt.commands
 			t.Parallel()
 			for j, tt := range local_commands {
-				ans, err := testReq(port, tt.path, tt.method, tt.body, "", t)
+				ans, err := testReq(port, tt.path, tt.method, tt.body, "bakercomesfirst", t)
 				if err != nil {
 					t.Error(err.Error())
 					return
@@ -566,7 +549,7 @@ func TestHttpSequencesWithHighConcurrency(t *testing.T) {
 					time.Sleep(time.Millisecond * time.Duration(rand.Int()%2000))
 				}
 				for j, tt := range local_commands {
-					ans, err := testReq(port, tt.path, tt.method, tt.body, "", t)
+					ans, err := testReq(port, tt.path, tt.method, tt.body, "bakercomesfirst", t)
 					if err != nil {
 						t.Error(err.Error())
 						return
@@ -683,7 +666,7 @@ func TestHttpSubscriptions(t *testing.T) {
 			for j, tt := range local_commands {
 				var ans *http.Response
 				var err error
-				ans, err = testReq(port, tt.path, tt.method, tt.body, "", t)
+				ans, err = testReq(port, tt.path, tt.method, tt.body, "bakercomesfirst", t)
 				if err != nil {
 					t.Error(err.Error())
 					return

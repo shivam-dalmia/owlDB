@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/ISystemAccessor"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonvisit"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 )
 
 type jsonPatchVisitor struct {
-	command     ISystemAccessor.PatchCommand
+	command     systemAccessor.PatchCommand
 	currentPath []string
 }
 
-func NewJsonPatcher(command ISystemAccessor.PatchCommand) (jsonPatchVisitor, error) {
+func NewJsonPatcher(command systemAccessor.PatchCommand) (jsonPatchVisitor, error) {
 	p, err := pathparsing.ParsePath(command.GetJsonPointer())
 	if err != nil || p[len(p)-1] == "" {
 		return jsonPatchVisitor{}, fmt.Errorf("malformed json pointer")
@@ -29,7 +29,7 @@ func (v jsonPatchVisitor) Patch(udoc any) (any, error) {
 
 // Process JSON Map by iterating through map and calling Accept
 func (v jsonPatchVisitor) Map(m map[string]any) (any, error) {
-	if len(v.currentPath) == 1 && v.command.GetOp() == ISystemAccessor.ObjectAdd {
+	if len(v.currentPath) == 1 && v.command.GetOp() == systemAccessor.ObjectAdd {
 		var val any
 		err := json.Unmarshal(v.command.GetValue(), &val)
 		if err != nil {
@@ -70,12 +70,12 @@ func (v jsonPatchVisitor) Slice(s []any) (any, error) {
 		}
 		switch v.command.GetOp() {
 
-		case ISystemAccessor.ArrayAdd:
+		case systemAccessor.ArrayAdd:
 			if search == -1 {
 				s = append(s, val)
 			}
 			return s, nil
-		case ISystemAccessor.ArrayRemove:
+		case systemAccessor.ArrayRemove:
 			if search == -1 {
 				return nil, fmt.Errorf("value is not in array")
 			}

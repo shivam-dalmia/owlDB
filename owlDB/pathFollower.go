@@ -3,14 +3,14 @@ package owlDB
 import (
 	"fmt"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/document"
+	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
 )
 
 type pathFollowerVisitor[T any] interface {
 	system(*System, []string) (T, error)
 	database(*Database, []string) (T, error)
-	document(*document.Document, []string) (T, error)
-	collection(*document.Collection, []string) (T, error)
+	document(*subscribeabledocument.SubscribableDocument, []string) (T, error)
+	collection(*subscribeabledocument.Collection, []string) (T, error)
 }
 
 func acceptPathFollower[T any](value any, path []string, visitor pathFollowerVisitor[T]) (T, error) {
@@ -20,9 +20,9 @@ func acceptPathFollower[T any](value any, path []string, visitor pathFollowerVis
 		return visitor.system(val, path)
 	case *Database:
 		return visitor.database(val, path)
-	case *document.Document:
+	case *subscribeabledocument.SubscribableDocument:
 		return visitor.document(val, path)
-	case *document.Collection:
+	case *subscribeabledocument.Collection:
 		return visitor.collection(val, path)
 	default:
 		var zero T
@@ -32,7 +32,7 @@ func acceptPathFollower[T any](value any, path []string, visitor pathFollowerVis
 
 type FollowPathToDocument struct{} /* implements owlDB.PathFollowerVisitor[document.Document]*/
 
-func (f FollowPathToDocument) system(system *System, path []string) (*document.Document, error) {
+func (f FollowPathToDocument) system(system *System, path []string) (*subscribeabledocument.SubscribableDocument, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -42,10 +42,10 @@ func (f FollowPathToDocument) system(system *System, path []string) (*document.D
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Document](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.SubscribableDocument](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) database(database *Database, path []string) (*document.Document, error) {
+func (f FollowPathToDocument) database(database *Database, path []string) (*subscribeabledocument.SubscribableDocument, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -54,10 +54,10 @@ func (f FollowPathToDocument) database(database *Database, path []string) (*docu
 	if err != nil {
 		return nil, fmt.Errorf("not found")
 	}
-	return acceptPathFollower[*document.Document](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.SubscribableDocument](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) document(doc *document.Document, path []string) (*document.Document, error) {
+func (f FollowPathToDocument) document(doc *subscribeabledocument.SubscribableDocument, path []string) (*subscribeabledocument.SubscribableDocument, error) {
 	if len(path) == 0 {
 		return doc, nil
 	}
@@ -67,10 +67,10 @@ func (f FollowPathToDocument) document(doc *document.Document, path []string) (*
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Document](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.SubscribableDocument](next, path[1:], f)
 }
 
-func (f FollowPathToDocument) collection(collection *document.Collection, path []string) (*document.Document, error) {
+func (f FollowPathToDocument) collection(collection *subscribeabledocument.Collection, path []string) (*subscribeabledocument.SubscribableDocument, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -80,16 +80,16 @@ func (f FollowPathToDocument) collection(collection *document.Collection, path [
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Document](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.SubscribableDocument](next, path[1:], f)
 }
 
-func (s *System) FollowPathToDocument(path []string) (*document.Document, error) {
-	return acceptPathFollower[*document.Document](s, path, FollowPathToDocument{})
+func (s *System) FollowPathToDocument(path []string) (*subscribeabledocument.SubscribableDocument, error) {
+	return acceptPathFollower[*subscribeabledocument.SubscribableDocument](s, path, FollowPathToDocument{})
 }
 
 type FollowPathToCollection struct{} /* implements owlDB.PathFollowerVisitor[document.Document]*/
 
-func (f FollowPathToCollection) system(system *System, path []string) (*document.Collection, error) {
+func (f FollowPathToCollection) system(system *System, path []string) (*subscribeabledocument.Collection, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -99,10 +99,10 @@ func (f FollowPathToCollection) system(system *System, path []string) (*document
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Collection](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.Collection](next, path[1:], f)
 }
 
-func (f FollowPathToCollection) database(database *Database, path []string) (*document.Collection, error) {
+func (f FollowPathToCollection) database(database *Database, path []string) (*subscribeabledocument.Collection, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -111,10 +111,10 @@ func (f FollowPathToCollection) database(database *Database, path []string) (*do
 	if err != nil {
 		return nil, fmt.Errorf("not found")
 	}
-	return acceptPathFollower[*document.Collection](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.Collection](next, path[1:], f)
 }
 
-func (f FollowPathToCollection) document(doc *document.Document, path []string) (*document.Collection, error) {
+func (f FollowPathToCollection) document(doc *subscribeabledocument.SubscribableDocument, path []string) (*subscribeabledocument.Collection, error) {
 	if len(path) == 0 {
 		return nil, fmt.Errorf("not found")
 	}
@@ -124,10 +124,10 @@ func (f FollowPathToCollection) document(doc *document.Document, path []string) 
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Collection](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.Collection](next, path[1:], f)
 }
 
-func (f FollowPathToCollection) collection(collection *document.Collection, path []string) (*document.Collection, error) {
+func (f FollowPathToCollection) collection(collection *subscribeabledocument.Collection, path []string) (*subscribeabledocument.Collection, error) {
 	if len(path) == 0 {
 		return collection, nil
 	}
@@ -137,9 +137,9 @@ func (f FollowPathToCollection) collection(collection *document.Collection, path
 		return nil, fmt.Errorf("not found")
 	}
 
-	return acceptPathFollower[*document.Collection](next, path[1:], f)
+	return acceptPathFollower[*subscribeabledocument.Collection](next, path[1:], f)
 }
 
-func (s *System) FollowPathToCollection(path []string) (*document.Collection, error) {
-	return acceptPathFollower[*document.Collection](s, path, FollowPathToCollection{})
+func (s *System) FollowPathToCollection(path []string) (*subscribeabledocument.Collection, error) {
+	return acceptPathFollower[*subscribeabledocument.Collection](s, path, FollowPathToCollection{})
 }

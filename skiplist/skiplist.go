@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/concurrentList"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/concurrentList"
 )
 
 type node[K cmp.Ordered, V any] struct {

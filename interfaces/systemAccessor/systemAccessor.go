@@ -1,11 +1,11 @@
-package ISystemAccessor
+package systemAccessor
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
 
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/IDocument"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/document"
 )
 
 // utility types for commands
@@ -59,11 +59,11 @@ type SystemAccessor interface {
 	CreateCollectionCommand(path GetPather) (err error)
 	DeleteDatabaseCommand(path GetPather) (err error)
 	DeleteCollectionCommand(path GetPather) (err error)
-	GetDatabaseCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []IDocument.IDocument, err error)
-	GetCollectionCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []IDocument.IDocument, err error)
+	GetDatabaseCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []document.Document, err error)
+	GetCollectionCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []document.Document, err error)
 	PutDocumentCommand(command PutDocumentCommand) (replaced bool, err error)
 	DeleteDocumentCommand(path GetPather) (err error)
-	GetDocumentCommand(path GetPather, subscribe bool, stream SseContext) (doc IDocument.IDocument, err error)
+	GetDocumentCommand(path GetPather, subscribe bool, stream SseContext) (doc document.Document, err error)
 	PatchDocumentCommand(command PatchDocumentCommand) (attempted bool, err error)
 	PostCollectionCommand(command PutDocumentCommand) (name string, err error)
 	PostDatabaseCommand(command PutDocumentCommand) (name string, err error)
