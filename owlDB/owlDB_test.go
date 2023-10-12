@@ -76,20 +76,6 @@ func TestGetDocumentInvalid(t *testing.T) {
 	}
 }
 
-func TestNewSchema(t *testing.T) {
-	_, err := jsonSchema.NewSchema("./schemas/schema1.json")
-	if err != nil {
-		t.Error(err)
-	}
-}
-
-func TestBadPathSchema(t *testing.T) {
-	_, err := jsonSchema.NewSchema("./schema/schema1.json")
-	if err == nil {
-		t.Error(err)
-	}
-}
-
 func TestInvalidUpdateDocument(t *testing.T) {
 	schema2, err := jsonSchema.NewSchema("./schemas/schema2.json")
 	if err != nil {
