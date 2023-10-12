@@ -18,8 +18,8 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/databaseSystemAccessor"
 	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
@@ -33,7 +33,7 @@ func (p PathParserFunc) ParsePath(pathname string) ([]string, error) {
 func serve(skipList *skiplist.SkipList[string, *owlDB.Database], schema *jsonSchema.SchemaValidator, port int) (server http.Server) {
 	auther := auth.NewEAuth()
 	auther.LoadTokens("../auth/toks.json")
-	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
+	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath), databaseSystemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
 	server.Handler = router
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 
@@ -76,6 +76,12 @@ func compareBytes(expected string) func([]byte) error {
 		} else {
 			return fmt.Errorf("got %s, want %s", got, expected)
 		}
+	}
+}
+
+func compareGood() func([]byte) error {
+	return func(got []byte) error {
+		return nil
 	}
 }
 
@@ -194,6 +200,13 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db7/doc", "PUT", "", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
 			},
 		},
+		{name: "Put document into a non existent collection",
+			commands: []testCommand{
+				{"/v1/db70", "PUT", "", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db70\"}")},
+				{"/v1/db70/doc", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db70/doc\"}")},
+				{"/v1/db70/doc/col/doc", "PUT", "", http.StatusNotFound, compareBytes("\"unable to create/replace document: not found\"")},
+			},
+		},
 		{name: "Document creation and replacement give different codes",
 			commands: []testCommand{
 				{"/v1/db8", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db8\"}")},
@@ -251,7 +264,7 @@ func TestHttpSequences(t *testing.T) {
 			commands: []testCommand{
 				{"/v1/db17", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db17\"}")},
 				{"/v1/db17/doc", "PUT", "{\"a\":\"[1]\"}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db17/doc\"}")},
-				{"/v1/db17/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db17/doc\",\"patchFailed\":true,\"message\":\"string is not a collection\"}")},
+				{"/v1/db17/doc", "PATCH", "[{\"op\": \"ArrayRemove\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/db17/doc\",\"patchFailed\":true,\"message\":\"string is not a map or slice\"}")},
 			},
 		},
 		{name: "Patch a document with many ObjectAdds",
@@ -445,6 +458,19 @@ func TestHttpSequences(t *testing.T) {
 				{"/v1/db33/doc/col/?interval=[aoc,coc]", "GET", "", http.StatusOK, compareDocsList([]string{"doc/col/aoc", "doc/col/boc", "doc/col/coc"}, []string{"{}", "{}", "{}"})},
 				{"/v1/db33/doc/col/?interval=[aoc,cob]", "GET", "", http.StatusOK, compareDocsList([]string{"doc/col/aoc", "doc/col/boc"}, []string{"{}", "{}"})},
 				{"/v1/db33/doc/col/?interval=[aoc,cod]", "GET", "", http.StatusOK, compareDocsList([]string{"doc/col/aoc", "doc/col/boc", "doc/col/coc"}, []string{"{}", "{}", "{}"})},
+			},
+		},
+		{name: "Put a doc with bad time stamp",
+			commands: []testCommand{
+				{"/v1/db35", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db35\"}")},
+				{"/v1/db35/doc", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db35/doc\"}")},
+				{"/v1/db35/doc?timestamp=200", "PUT", "{}", http.StatusBadRequest, compareGood()},
+			},
+		},
+		{name: "Put a nonexistent doc with any time stamp",
+			commands: []testCommand{
+				{"/v1/db36", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/db36\"}")},
+				{"/v1/db36/doc?timestamp=200", "PUT", "{}", http.StatusNotFound, compareGood()},
 			},
 		},
 	}

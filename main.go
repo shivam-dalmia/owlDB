@@ -1,6 +1,4 @@
-// This file is a skeleton for your project. You should replace this
-// comment with true documentation.
-
+// Main injects dependencies and builds the component tree, than starts the server
 package main
 
 import (
@@ -16,8 +14,8 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/httpHandlers"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/jsonSchema"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB"
+	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/databaseSystemAccessor"
 	subscribeabledocument "github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/subscribeable_document"
-	"github.com/RICE-COMP318-FALL23/owldb-p1group11/owlDB/systemAccessor"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/pathparsing"
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
@@ -52,7 +50,7 @@ func main() {
 	auther := auth.NewEAuth()
 	auther.LoadTokens(tokenFileName)
 	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
-		systemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
+		databaseSystemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
 	server.Handler = router
 	server.Addr = fmt.Sprintf("localhost:%d", port)
 	// The following code should go last and remain unchanged.

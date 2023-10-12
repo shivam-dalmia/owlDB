@@ -234,18 +234,22 @@ func (c *Collection) UpdateDocument(path string, name string, contents []byte, u
 				currValue.SetContents(contents, user)
 				return currValue, nil
 			} else {
-				return nil, fmt.Errorf("timestamp dosen't match")
+				return nil, fmt.Errorf("pre-condition timestamp %d doesn't match current timestamp %d", timestamp, currValue.GetMeta().LastModifiedAt)
 			}
 		} else {
-			return c.fac.NewDocument(path, contents, user, c, c.schema), nil
+			if timestamp == 0 {
+				return c.fac.NewDocument(path, contents, user, c, c.schema), nil
+			} else {
+				return nil, fmt.Errorf("not found")
+			}
 		}
 	}
 
-	replaced, err = c.documents.Upsert(name, check)
+	previouslyHere, err := c.documents.Upsert(name, check)
 	if err != nil {
-		return false, err
+		_, previouslyHere = c.documents.Find(name)
 	}
-	return replaced, nil
+	return previouslyHere, err
 }
 
 func (c *Collection) DeleteDocument(name string) error {

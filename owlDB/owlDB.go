@@ -102,14 +102,11 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		}
 	}
 
-	replaced, err := d.documents.Upsert(name, check)
+	previouslyHere, err := d.documents.Upsert(name, check)
 	if err != nil {
-		if _, f := d.documents.Find(name); f {
-			return true, err
-		}
-		return false, err
+		_, previouslyHere = d.documents.Find(name)
 	}
-	return replaced, nil
+	return previouslyHere, err
 }
 
 func (d *Database) DeleteDocument(name string) error {
@@ -174,7 +171,7 @@ func (d *Database) SendUpdateStatus() {
 }
 
 func (d *Database) Subscribe(subscriber subscribeabledocument.SseContext, interval systemAccessor.Interval) {
-	sub := subscribeabledocument.Sub{subscriber}
+	sub := subscribeabledocument.Sub{Ctx: subscriber}
 	d.subscriber = sub
 	d.subscriberInterval = interval
 	go func() {
