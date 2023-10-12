@@ -624,24 +624,26 @@ func TestHttpSubscriptions(t *testing.T) {
 				{"/v1/database/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database/doc\"}")},
 				{"/v1/database/doc", "PUT", "{\"x\":\"x1\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database/doc\"}")},
 				{"/v1/database/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database/doc\"}")},
+				{"/v1/database/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/database/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/database/doc", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
 			},
-			expectedSubLog: compareDocsList([]string{"delete", "doc", "doc", "doc", "doc"},
-				[]string{"\"doc\"", "{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}"}),
+			expectedSubLog: compareDocsList([]string{"delete", "doc", "doc", "doc", "doc", "doc"},
+				[]string{"\"doc\"", "{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", `{"a":1,"x":"x"}`}),
 		},
 		{name: "Subscribe to a Database",
 			commands: []subCommand{
-				{"/v1/database2", "PUT", "{}}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database2\"}")},
+				{"/v1/database2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database2\"}")},
 				{"/v1/database2/doc", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database2/doc\"}")},
 				{"/v1/database2/doc2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database2/doc2\"}")},
 				{"/v1/database2/?mode=subscribe", "GET", "{}", http.StatusOK, compareBytes("")},
 				{"/v1/database2/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database2/doc\"}")},
 				{"/v1/database2/doc", "PUT", "{\"x\":\"x1\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database2/doc\"}")},
 				{"/v1/database2/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database2/doc\"}")},
+				{"/v1/database2/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/database2/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/database2/doc", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
 			},
-			expectedSubLog: compareDocsList([]string{"doc", "doc", "doc", "doc", "doc2", "doc2", "doc2", "doc2", "doc2"},
-				[]string{"{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", "{}", "{}", "{}", "{}", "{}"}),
+			expectedSubLog: compareDocsList([]string{"delete", "doc", "doc", "doc", "doc", "doc", "doc2"},
+				[]string{`"doc"`, "{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", `{"a":1,"x":"x"}`, "{}"}),
 		},
 		{name: "Subscribe to a collection",
 			commands: []subCommand{
@@ -654,10 +656,12 @@ func TestHttpSubscriptions(t *testing.T) {
 				{"/v1/database3/doc/col/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database3/doc/col/doc\"}")},
 				{"/v1/database3/doc/col/doc", "PUT", "{\"x\":\"x1\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database3/doc/col/doc\"}")},
 				{"/v1/database3/doc/col/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database3/doc/col/doc\"}")},
+				{"/v1/database3/doc/col/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/database3/doc/col/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
 				{"/v1/database3/doc/col/doc", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
+				{"/v1/database3/doc/col/doc", "DELETE", "{}", http.StatusNotFound, compareBytes(`"unable to remove document, doc not found"`)},
 			},
-			expectedSubLog: compareDocsList([]string{"doc/col/doc", "doc/col/doc", "doc/col/doc", "doc/col/doc", "doc/col/doc2", "doc/col/doc2", "doc/col/doc2", "doc/col/doc2", "doc/col/doc2"},
-				[]string{"{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", "{}", "{}", "{}", "{}", "{}"}),
+			expectedSubLog: compareDocsList([]string{"delete", "doc/col/doc", "doc/col/doc", "doc/col/doc", "doc/col/doc", "doc/col/doc", "doc/col/doc2"},
+				[]string{`"doc/col/doc"`, "{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", `{"a":1,"x":"x"}`, "{}"}),
 		},
 		{name: "Subscribe to a collection with interval",
 			commands: []subCommand{
@@ -672,8 +676,23 @@ func TestHttpSubscriptions(t *testing.T) {
 				{"/v1/database4/doc/col/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database4/doc/col/doc\"}")},
 				{"/v1/database4/doc/col/doc", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
 			},
-			expectedSubLog: compareDocsList([]string{"doc/col/doc2", "doc/col/doc2", "doc/col/doc2", "doc/col/doc2", "doc/col/doc2"},
-				[]string{"{}", "{}", "{}", "{}", "{}"}),
+			expectedSubLog: compareDocsList([]string{"doc/col/doc2"},
+				[]string{"{}"}),
+		},
+		{name: "Subscribe to a Database",
+			commands: []subCommand{
+				{"/v1/database5", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database5\"}")},
+				{"/v1/database5/?mode=subscribe", "GET", "{}", http.StatusOK, compareBytes("")},
+				{"/v1/database5/doc", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database5/doc\"}")},
+				{"/v1/database5/doc2", "PUT", "{}", http.StatusCreated, compareBytes("{\"uri\":\"/v1/database5/doc2\"}")},
+				{"/v1/database5/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database5/doc\"}")},
+				{"/v1/database5/doc", "PUT", "{\"x\":\"x1\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database5/doc\"}")},
+				{"/v1/database5/doc", "PUT", "{\"x\":\"x\"}", http.StatusOK, compareBytes("{\"uri\":\"/v1/database5/doc\"}")},
+				{"/v1/database5/doc", "PATCH", "[{\"op\": \"ObjectAdd\",\"path\": \"/a\",\"value\": 1}]", http.StatusOK, compareBytes("{\"uri\":\"/v1/database5/doc\",\"patchFailed\":false,\"message\":\"Patches Applied\"}")},
+				{"/v1/database5/doc", "DELETE", "{}", http.StatusNoContent, compareBytes("")},
+			},
+			expectedSubLog: compareDocsList([]string{"delete", "doc", "doc", "doc", "doc", "doc", "doc2"},
+				[]string{`"doc"`, "{}", "{\"x\":\"x\"}", "{\"x\":\"x1\"}", "{\"x\":\"x\"}", `{"a":1,"x":"x"}`, "{}"}),
 		},
 	}
 	port := 8081
@@ -688,7 +707,7 @@ func TestHttpSubscriptions(t *testing.T) {
 			local_commands := ltt.commands
 			expectedLog := ltt.expectedSubLog
 			subLog := make([][]byte, 0)
-			t.Parallel()
+			// t.Parallel()
 			for j, tt := range local_commands {
 				var ans *http.Response
 				var err error
@@ -729,6 +748,7 @@ func TestHttpSubscriptions(t *testing.T) {
 			docs = append(docs, "[")
 			delete := regexp.MustCompile(`delete`)
 			r := regexp.MustCompile(`data: (.*)`)
+			fmt.Printf("\n%s\n\n", subLog)
 			for _, s := range subLog {
 
 				match := r.FindSubmatch(s)

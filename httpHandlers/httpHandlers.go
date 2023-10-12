@@ -622,7 +622,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 // ServeHTTP checks authentication and then switches on paths to call the correct handler,
 // handlers themselves switch on request method
 func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL, "Method", r.Method)
+	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL.Path, "Method", r.Method)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -635,7 +635,8 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Anything else requires the path to be parsed into tokens
 	path, err := o.parser.ParsePath(r.URL.Path)
 	if err != nil {
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write(jsonMustMarshal(err.Error()))
 		return
 	}
 	pathLen := len(path)

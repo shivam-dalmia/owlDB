@@ -42,7 +42,9 @@ func (v jsonPatchVisitor) Map(m map[string]any) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("patch value is malformed")
 		}
-		m[v.currentPath[0]] = val
+		if _, keyPresent := m[v.currentPath[0]]; !keyPresent {
+			m[v.currentPath[0]] = val
+		}
 		return m, nil
 	}
 
