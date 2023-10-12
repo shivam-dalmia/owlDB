@@ -9,13 +9,13 @@ import (
 func TestNewSkiplist(t *testing.T) {
 	skiplist := New[string, int]()
 	if skiplist.head == nil {
-		t.Error()
+		t.Error("head should be non-nil")
 	}
 	if skiplist.tail == nil {
-		t.Error()
+		t.Error("tail should be non-nil")
 	}
 	if skiplist.timeStamp.Load() != 0 {
-		t.Error()
+		t.Error("timeStamp should be 0")
 	}
 }
 
@@ -30,18 +30,18 @@ func TestFindExistingKey(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
-		t.Error()
+		t.Error("should not be updated")
 	}
 
 	value, found := skiplist.Find("1")
 	if !found {
-		t.Error()
+		t.Error("node does not exist")
 	}
 	if value != 1 {
-		t.Error()
+		t.Error("value not set correctly")
 	}
 }
 
@@ -50,10 +50,10 @@ func TestFindNonExistingKey(t *testing.T) {
 
 	value, found := skiplist.Find("1")
 	if found {
-		t.Error()
+		t.Error("node should not exist")
 	}
 	if value != 0 {
-		t.Error()
+		t.Error("return non-zero value")
 	}
 }
 
@@ -68,7 +68,7 @@ func TestMultipleUpserts(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check1)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -83,7 +83,7 @@ func TestMultipleUpserts(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("2", check2)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -98,7 +98,7 @@ func TestMultipleUpserts(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("1", check3)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if !updated {
 		t.Error()
@@ -117,7 +117,7 @@ func TestUpsertReplaceNotAllowed(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -143,7 +143,7 @@ func TestRemove(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -178,7 +178,7 @@ func TestRemoveAlreadyMarked(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -219,7 +219,7 @@ func TestQueryAll(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check1)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -234,7 +234,7 @@ func TestQueryAll(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("2", check2)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -249,7 +249,7 @@ func TestQueryAll(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("1", check3)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if !updated {
 		t.Error()
@@ -272,7 +272,7 @@ func TestQueryAll(t *testing.T) {
 
 	nodes, err := skiplist.Query(context.Background(), "0", "9")
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 
 	if nodes[0].Key != "1" || nodes[0].Value != 3 {
@@ -304,7 +304,7 @@ func TestQueryBounded(t *testing.T) {
 	}
 	updated, err := skiplist.Upsert("1", check1)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -319,7 +319,7 @@ func TestQueryBounded(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("2", check2)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -334,7 +334,7 @@ func TestQueryBounded(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("1", check3)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if !updated {
 		t.Error()
@@ -349,7 +349,7 @@ func TestQueryBounded(t *testing.T) {
 	}
 	updated, err = skiplist.Upsert("9", check9)
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 	if updated {
 		t.Error()
@@ -357,7 +357,7 @@ func TestQueryBounded(t *testing.T) {
 
 	nodes, err := skiplist.Query(context.Background(), "0", "5")
 	if err != nil {
-		t.Error()
+		t.Error(err)
 	}
 
 	if nodes[0].Key != "1" || nodes[0].Value != 3 {

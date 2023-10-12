@@ -117,7 +117,7 @@ func (d *Database) DeleteDocument(name string) error {
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
-	doc.(document.Document).Delete()
+	doc.Delete()
 	return nil
 }
 
