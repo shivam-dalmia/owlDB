@@ -22,32 +22,33 @@ type SchemaValidator interface {
 	ValidateDocument(data []byte) (bool, error)
 }
 
-type DocumentFactoryFunc func(string, []byte, string, SendUpdateStatuser, SchemaValidator) document.Document
+type DocumentFactoryFunc func(string, []byte, string, Parent, SchemaValidator) document.Document
 
-func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string, parent SendUpdateStatuser, schema SchemaValidator) document.Document {
+func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user string, parent Parent, schema SchemaValidator) document.Document {
 	return d(path, contents, user, parent, schema)
 }
 
 // Concrete implementation of initializing a document
-func MakeDocument(path string, contents []byte, user string, parent SendUpdateStatuser, schema SchemaValidator) document.Document {
+func MakeDocument(path string, contents []byte, user string, parent Parent, schema SchemaValidator) document.Document {
 	var doc SubscribableDocument
 	doc.subscriber = NoSubscriber{}
 	doc.schema = schema
 	doc.parent = parent
 	doc.collections = skiplist.New[string, *Collection]()
 	doc.SetRelativePath(path)
-	doc.SetContents(contents, user)
 	doc.SetInitialMeta(user)
+	doc.contents = contents
 	return &doc
 }
 
 // Interface that contains the ability to create new documents
 type DocumentFactory interface {
-	NewDocument(string, []byte, string, SendUpdateStatuser, SchemaValidator) document.Document
+	NewDocument(string, []byte, string, Parent, SchemaValidator) document.Document
 }
 
-type SendUpdateStatuser interface {
-	SendUpdateStatus()
+type Parent interface {
+	GetSubscriber() SseSender
+	GetAllPathsInSubInterval() ([]string, error)
 }
 
 type SseContext interface {
@@ -91,7 +92,7 @@ type SubscribableDocument struct {
 	contents     json.RawMessage
 	collections  concurrentList.SkipList[string, *Collection]
 	subscriber   SseSender
-	parent       SendUpdateStatuser
+	parent       Parent
 	schema       SchemaValidator
 }
 
@@ -112,7 +113,6 @@ func (d *SubscribableDocument) Subscribe(subscriber SseContext) {
 
 func (d *SubscribableDocument) Delete() {
 	d.subscriber.SseSend("delete", []byte("\""+d.relativePath+"\""))
-	d.parent.SendUpdateStatus()
 }
 
 func (d *SubscribableDocument) connClosed() {
@@ -150,7 +150,15 @@ func (d *SubscribableDocument) SetContents(contents []byte, user string) {
 
 	d.contents = contents
 	d.SendUpdateStatus()
-	d.parent.SendUpdateStatus()
+}
+
+func contains[V comparable](s []V, e V) bool {
+	for _, a := range s {
+		if a == e {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *SubscribableDocument) SendUpdateStatus() {
@@ -165,6 +173,10 @@ func (d *SubscribableDocument) SendUpdateStatus() {
 		return
 	}
 	d.subscriber.SseSend("update", ret)
+	paths, _ := d.parent.GetAllPathsInSubInterval()
+	if contains[string](paths, d.GetRelativePath()) {
+		d.parent.GetSubscriber().SseSend("update", ret)
+	}
 }
 
 // sets the path to the document
@@ -211,11 +223,11 @@ func (d *SubscribableDocument) DeleteCollection(name string) error {
 
 // Concrete implementation of a collection
 type Collection struct {
-	documents  concurrentList.SkipList[string, document.Document]
-	fac        DocumentFactory
-	subscriber SseSender
-	interval   systemAccessor.Interval
-	schema     SchemaValidator
+	documents          concurrentList.SkipList[string, document.Document]
+	fac                DocumentFactory
+	subscriber         SseSender
+	subscriberInterval systemAccessor.Interval
+	schema             SchemaValidator
 }
 
 // Constructor for a collection
@@ -243,27 +255,40 @@ func (c *Collection) UpdateDocument(path string, name string, contents []byte, u
 				currValue.SetContents(contents, user)
 				return currValue, nil
 			} else {
-				return nil, fmt.Errorf("timestamp dosen't match")
+				return nil, fmt.Errorf("pre-condition timestamp %d doesn't match current timestamp %d", timestamp, currValue.GetMeta().LastModifiedAt)
 			}
 		} else {
-			return c.fac.NewDocument(path, contents, user, c, c.schema), nil
+			if timestamp == 0 {
+				return c.fac.NewDocument(path, contents, user, c, c.schema), nil
+			} else {
+				return nil, fmt.Errorf("not found")
+			}
 		}
 	}
 
-	replaced, err = c.documents.Upsert(name, check)
-	if err != nil {
-		return false, err
+	previouslyHere, err := c.documents.Upsert(name, check)
+	if !previouslyHere && err == nil {
+		doc, _ := c.documents.Find(name)
+		doc.SendUpdateStatus()
 	}
-	return replaced, nil
+	if err != nil {
+		_, previouslyHere = c.documents.Find(name)
+	}
+	return previouslyHere, err
 }
 
 // Deletes a document from a collection
 func (c *Collection) DeleteDocument(name string) error {
+	paths, _ := c.GetAllPathsInSubInterval()
 	doc, waspresent := c.documents.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
-	doc.(document.Document).Delete()
+
+	if contains[string](paths, doc.GetRelativePath()) {
+		c.subscriber.SseSend("delete", []byte("\""+doc.GetRelativePath()+"\""))
+	}
+	doc.Delete()
 	return nil
 }
 
@@ -290,6 +315,20 @@ func (c *Collection) GetAllDocumentsInInterval(interval systemAccessor.Interval)
 	return docs, nil
 }
 
+// Retrieves all the documents of the database
+func (c *Collection) GetAllPathsInSubInterval() ([]string, error) {
+	docsWithNames, err := c.documents.Query(context.Background(), c.subscriberInterval.L, c.subscriberInterval.R)
+	if err != nil {
+		return nil, err
+	}
+
+	var docs []string
+	for doc := range docsWithNames {
+		docs = append(docs, docsWithNames[doc].Value.GetRelativePath())
+	}
+	return docs, nil
+}
+
 // Gets the number of documents in a collection
 func (c *Collection) NumDocs() int {
 	docsWithNames, _ := c.documents.Query(context.Background(), "", "")
@@ -298,7 +337,7 @@ func (c *Collection) NumDocs() int {
 
 func (c *Collection) SendUpdateStatus() {
 
-	docs, _ := c.GetAllDocumentsInInterval(c.interval)
+	docs, _ := c.GetAllDocumentsInInterval(c.subscriberInterval)
 	for _, d := range docs {
 		ret, err := json.Marshal(struct {
 			Path string            `json:"path"`
@@ -313,16 +352,20 @@ func (c *Collection) SendUpdateStatus() {
 	}
 }
 
+func (c *Collection) GetSubscriber() SseSender {
+	return c.subscriber
+}
+
 func (c *Collection) Subscribe(subscriber SseContext, interval systemAccessor.Interval) {
 	sub := Sub{subscriber}
 	c.subscriber = sub
-	c.interval = interval
+	c.subscriberInterval = interval
 	go func() {
 		<-subscriber.Done()
 		select {
 		case <-c.subscriber.Context().Done():
 			c.subscriber = NoSubscriber{}
-			c.interval = systemAccessor.Interval{}
+			c.subscriberInterval = systemAccessor.Interval{}
 		default:
 			return
 		}

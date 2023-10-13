@@ -16,7 +16,7 @@ func ParsePath(pathname string) ([]string, error) {
 	slicedpath := strings.Split(pathname, "/")
 	for i := range slicedpath {
 		changed, err := url.PathUnescape(slicedpath[i])
-		if err != nil {
+		if err != nil || (slicedpath[i] == "" && i != len(slicedpath)-1) {
 			return slicedpath, errors.New("invalid path")
 		}
 		slicedpath[i] = changed

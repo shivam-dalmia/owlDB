@@ -32,6 +32,7 @@ type PathParser interface {
 	ParsePath(pathname string) ([]string, error)
 }
 
+// The interface needed by anything that handles/sends server side events
 type sseContext interface {
 	http.ResponseWriter
 	http.Flusher
@@ -46,52 +47,27 @@ type putDoc struct {
 	timestamp int64
 }
 
+// Basic getter
 func (p putDoc) GetTimestamp() int64 {
 	return p.timestamp
 }
 
+// Basic getter
 func (d putDoc) GetPath() []string {
 	return d.path
 }
+
+// Basic getter
 func (d putDoc) GetContents() json.RawMessage {
 	return d.contents
 }
+
+// Basic getter
 func (d putDoc) GetUser() string {
 	return d.user
 }
 
-type patch struct {
-	Op          systemAccessor.PATCHoperations `json:"op"`
-	JsonPointer string                         `json:"path"`
-	Value       json.RawMessage                `json:"value"`
-}
-
-func (p patch) GetOp() systemAccessor.PATCHoperations {
-	return p.Op
-}
-func (p patch) GetJsonPointer() string {
-	return p.JsonPointer
-}
-func (p patch) GetValue() json.RawMessage {
-	return p.Value
-}
-
-type patches []systemAccessor.PatchCommand
-
-func (p patches) GetPatchCommands() []systemAccessor.PatchCommand {
-	return p
-}
-
-type PatchCommand struct {
-	systemAccessor.GetPather
-	patches
-	user string
-}
-
-func (p PatchCommand) GetUser() string {
-	return p.user
-}
-
+// The interface bound needed for an injected authenticator
 type Authenticator interface {
 	AddUser(user string) string
 	CheckToken(token string) (string, bool)
@@ -102,27 +78,38 @@ type Authenticator interface {
 type owlDBRouter struct {
 	parser         PathParser                    // the router method needs a way to parse paths into tokens
 	systemAccessor systemAccessor.SystemAccessor // provides safe concurrent access to the underlying data structures used for storage
-	authToks       Authenticator
+	authToks       Authenticator                 // Need to guard request against an authenticator
 }
 
 // NewOwlDBRouter constructs an owlDBRouter with the injected dependencies
-// - parser accepts an interface that can parse a path string into a list of tokens
-// - sa is an interface that provides concurrent access to an underlying storage system
+//   - parser accepts an interface that can parse a path string into a list of tokens
+//   - sa is an interface that provides concurrent access to an underlying storage system
+//   - a accepts an instance of an authenticator that allows one to Add, Delete, and Check users/tokens
 func NewOwlDBRouter(parser PathParser, sa systemAccessor.SystemAccessor, a Authenticator) (oMux *owlDBRouter) {
 	oMux = &owlDBRouter{parser, sa, a}
 	return
 }
 
+func jsonMustMarshal(v any) []byte {
+	val, err := json.Marshal(v)
+	if err != nil {
+		slog.Error("⚠️ FAILED A MUST MARSHAL, VERY VERY BAD ⚠️\n")
+		return []byte{}
+	}
+	return val
+}
+
 // # Request Handlers
 
 // handleAuth takes care of paths that start with /auth (authorization requests)
+//   - POST generates a token for a user and adds them to the set of authenticated users (does not require authorization)
+//   - DELETE deletes the token in the Authorization header and corresponding user
 func (o owlDBRouter) handleAuth(w http.ResponseWriter, r *http.Request, path []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	switch r.Method {
 	case http.MethodPost:
-		slog.Info("httpLogin: in httpLogin!")
 
 		// Read request body containing username
 		contents, err := io.ReadAll(r.Body)
@@ -156,24 +143,27 @@ func (o owlDBRouter) handleAuth(w http.ResponseWriter, r *http.Request, path []s
 		slog.Info("httpLogin: added token and username to map", "newToken", tok)
 
 		tokenMap := map[string]string{"token": tok}
-		jsonResp, _ := json.Marshal(tokenMap)
+		jsonResp := jsonMustMarshal(tokenMap)
 
 		slog.Info("httpLogin: marshaled into json", "response", jsonResp)
 		w.Header().Set("content-type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.Write(jsonResp)
 	case http.MethodDelete:
+		// At this point we have checked authorization so we know this header exists
 		reqToken := r.Header.Get("Authorization")
 		splitToken := strings.Split(reqToken, "Bearer ")
 		reqToken = splitToken[1]
 		o.authToks.Delete(reqToken)
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
 }
 
 // handleDatabase takes care of paths of the form /v1/<database>
+//   - PUT creates a new database
+//   - DELETE deletes an existing database
 func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path Path) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -186,20 +176,14 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 		err := o.systemAccessor.CreateDatabaseCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
 		// If the database is created we build the response
-		res, err := json.Marshal(struct {
+		res := jsonMustMarshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path})
-		if err != nil {
-			slog.Error("JSON Failed to marshal, this should never happen")
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
 
 		// send headers and response
 		w.Header().Add("Location", r.URL.Path)
@@ -211,8 +195,7 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 		err := o.systemAccessor.DeleteDatabaseCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 		// send header
@@ -223,6 +206,8 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 }
 
 // handleDatabaseSlash takes care of paths of the form /v1/<database>/
+//   - GET gets all documents in a database
+//   - POST creates a new document in the database with the given body
 func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -255,7 +240,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 			w.Write(errStr)
 			break
 		}
-		interval := systemAccessor.Interval{string(matches[1]), string(matches[2])}
+		interval := systemAccessor.Interval{L: string(matches[1]), R: string(matches[2])}
 
 		c := &struct {
 			http.ResponseWriter
@@ -273,8 +258,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		}
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
@@ -293,12 +277,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
-		ret, err := json.Marshal(rets)
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
+		ret := jsonMustMarshal(rets)
 
 		// send headers and response
 		w.WriteHeader(http.StatusOK)
@@ -306,26 +285,28 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 	// Skeleton for case post
 	case http.MethodPost:
 		// This command requires us to get more than the request path
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		defer r.Body.Close()
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write(jsonMustMarshal(err.Error()))
+			return
+		}
 		// ask the concurrent system accessor to create/replace our document
 		name, err := o.systemAccessor.PostDatabaseCommand(putDoc{path: path, contents: body, user: user})
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
 		// if the creation/replacement succeeded, build the response
-		ret, err := json.Marshal(struct {
+		ret := jsonMustMarshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path + name})
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
+
 		// send the response (setting the correct headers)
 		w.WriteHeader(http.StatusCreated)
 		w.Header().Add("Location", r.URL.Path+name)
@@ -336,6 +317,10 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 }
 
 // handleCollectionSlash takes care of paths of the form /v1/<database>/<collection-path>/
+//   - GET gets all documents in a collection
+//   - POST creates a new document in the collection with the given body
+//   - PUT creates a new collection at the path
+//   - DELETE deletes an existing collection
 func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -363,11 +348,10 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		matches := intervalMatcher.FindSubmatch([]byte(intervalStr))
 		if len(matches) == 0 {
 			w.WriteHeader(http.StatusBadRequest)
-			errStr, _ := json.Marshal("Bad Interval")
-			w.Write(errStr)
+			w.Write(jsonMustMarshal("Bad Interval"))
 			break
 		}
-		interval := systemAccessor.Interval{string(matches[1]), string(matches[2])}
+		interval := systemAccessor.Interval{L: string(matches[1]), R: string(matches[2])}
 
 		c := &struct {
 			http.ResponseWriter
@@ -384,8 +368,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		}
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
@@ -404,26 +387,27 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
-		ret, err := json.Marshal(rets)
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
+		ret := jsonMustMarshal(rets)
 
 		// send headers and response
 		w.WriteHeader(http.StatusOK)
 		w.Write(ret)
 	case http.MethodPost:
 		// This command requires us to get more than the request path
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		defer r.Body.Close()
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write(jsonMustMarshal(err.Error()))
+			return
+		}
 		// ask the concurrent system accessor to create/replace our document
 		name, err := o.systemAccessor.PostCollectionCommand(putDoc{path: path, contents: body, user: user})
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
@@ -445,20 +429,14 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		err := o.systemAccessor.CreateCollectionCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 
 		// If the database is created we build the response
-		res, err := json.Marshal(struct {
+		res := jsonMustMarshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path[:len(r.URL.Path)-1]})
-		if err != nil {
-			slog.Error("JSON Failed to marshal, this should never happen")
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
 
 		// send headers and response
 		w.Header().Add("Location", r.URL.Path[:len(r.URL.Path)-1])
@@ -469,8 +447,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		err := o.systemAccessor.DeleteCollectionCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 		// send header
@@ -481,6 +458,10 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 }
 
 // handleDocument takes care of paths of the form /v1/<database>/<document-path>
+//   - GET gets a document at the uri
+//   - PUT creates or replaces a document at the uri (can be made conditional on lastUpdatedAt timestamp)
+//   - PATCH applies a set of update operations atomically to a document
+//   - DELETE deletes an existing document
 func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path Path, user string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -519,31 +500,30 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 		// if the get succeeded we build the response
-		ret, err := json.Marshal(struct {
+		ret := jsonMustMarshal(struct {
 			Path string            `json:"path"`
 			Doc  json.RawMessage   `json:"doc"`
 			Meta document.Metadata `json:"meta"`
 		}{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
 
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
-			break
-		}
 		// Send the response
 		w.WriteHeader(http.StatusOK)
 		w.Write(ret)
 	// Put corresponds to creating or replacing a document at a specified path
 	case http.MethodPut:
 		// This command requires us to get more than the request path
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		defer r.Body.Close()
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write(jsonMustMarshal(err.Error()))
+			return
+		}
 
 		timestampstr := r.URL.Query().Get("timestamp")
 		timestampint, err := strconv.ParseInt(timestampstr, 10, 64)
@@ -555,30 +535,25 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		}
 
 		// ask the concurrent system accessor to create/replace our document
-		replaced, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: user, timestamp: timestamp})
+		previouslyThere, err := o.systemAccessor.PutDocumentCommand(putDoc{path: path, contents: body, user: user, timestamp: timestamp})
 		if err != nil {
 			slog.Warn(err.Error())
-			if replaced {
+			if previouslyThere {
 				w.WriteHeader(http.StatusBadRequest)
 			} else {
 				w.WriteHeader(http.StatusNotFound)
 			}
-			errStr, _ := json.Marshal(fmt.Sprintf("unable to create/replace document: %s", err.Error()))
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(fmt.Sprintf("unable to create/replace document: %s", err.Error())))
 			break
 		}
 
 		// if the creation/replacement succeeded, build the response
-		ret, err := json.Marshal(struct {
+		ret := jsonMustMarshal(struct {
 			Uri string `json:"uri"`
 		}{Uri: r.URL.Path})
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
+
 		// send the response (setting the correct headers)
-		if replaced {
+		if previouslyThere {
 			w.WriteHeader(http.StatusOK)
 		} else {
 			w.WriteHeader(http.StatusCreated)
@@ -590,20 +565,25 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		err := o.systemAccessor.DeleteDocumentCommand(path)
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 		// send header
 		w.WriteHeader(http.StatusNoContent)
 	case http.MethodPatch:
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		defer r.Body.Close()
+		if err != nil {
+			slog.Warn(err.Error())
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write(jsonMustMarshal(err.Error()))
+			return
+		}
 		var unmarsheldBody []patch
-		err := json.Unmarshal(body, &unmarsheldBody)
+		err = json.Unmarshal(body, &unmarsheldBody)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
-			errStr, _ := json.Marshal("Malformed Request")
-			w.Write(errStr)
+			w.Write(jsonMustMarshal("Malformed Request"))
 			break
 		}
 		var commands patches
@@ -613,8 +593,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		attempted, err := o.systemAccessor.PatchDocumentCommand(PatchCommand{path, commands, user})
 		if !attempted && err != nil {
 			w.WriteHeader(http.StatusNotFound)
-			errStr, _ := json.Marshal(err.Error())
-			w.Write(errStr)
+			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
 		w.WriteHeader(http.StatusOK)
@@ -626,16 +605,12 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 			message = "Patches Applied"
 		}
 
-		ret, err := json.Marshal(struct {
+		ret := jsonMustMarshal(struct {
 			Uri         string `json:"uri"`
 			PatchFailed bool   `json:"patchFailed"`
 			Message     string `json:"message"`
 		}{Uri: r.URL.Path, PatchFailed: err != nil, Message: message})
-		if err != nil {
-			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
-			break
-		}
+
 		// send the response (setting the correct headers)
 		w.Header().Add("Location", r.URL.Path)
 		w.Write(ret)
@@ -644,14 +619,14 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 	}
 }
 
-// ServeHTTP switches on paths to call the correct handler,
+// ServeHTTP checks authentication and then switches on paths to call the correct handler,
 // handlers themselves switch on request method
 func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL, "Method", r.Method)
+	slog.Info("Handling Request", "Host", r.Host, "URL", r.URL.Path, "Method", r.Method)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	// Immediately send back options, this isn't different per path
+	// Immediately send back options if requested, this isn't different per path
 	if r.Method == http.MethodOptions {
 		options(w, r)
 		return
@@ -660,40 +635,41 @@ func (o *owlDBRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Anything else requires the path to be parsed into tokens
 	path, err := o.parser.ParsePath(r.URL.Path)
 	if err != nil {
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write(jsonMustMarshal(err.Error()))
 		return
 	}
 	pathLen := len(path)
 
 	// the only valid path with one token is an auth request
+	// and said auth request is only valid before auth check if it is a post
 	if path[0] == "auth" && pathLen == 1 && r.Method == "POST" {
 		o.handleAuth(w, r, path)
 		return
 	}
 
+	// beyond this point all methods are protected by an authorization check
 	reqToken := r.Header.Get("Authorization")
 	if reqToken == "" {
 		w.WriteHeader(http.StatusUnauthorized)
-		errStr, _ := json.Marshal("Unauthorized")
-		w.Write(errStr)
+		w.Write(jsonMustMarshal("Unauthorized"))
 		return
 	}
 	splitToken := strings.Split(reqToken, "Bearer ")
 	if len(splitToken) != 2 {
 		w.WriteHeader(http.StatusUnauthorized)
-		errStr, _ := json.Marshal("Unauthorized")
-		w.Write(errStr)
+		w.Write(jsonMustMarshal("Unauthorized"))
 		return
 	}
 	reqToken = splitToken[1]
 	user, ok := o.authToks.CheckToken(reqToken)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
-		errStr, _ := json.Marshal("Unauthorized")
-		w.Write(errStr)
+		w.Write(jsonMustMarshal("Unauthorized"))
 		return
 	}
 
+	// the only valid path with one token is an auth request
 	if path[0] == "auth" && pathLen == 1 {
 		o.handleAuth(w, r, path)
 		return
@@ -747,6 +723,7 @@ func options(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// A standard slate of headers that must preflight server side events
 func subscribeHeaders(c sseContext) {
 	c.Header().Set("Content-Type", "text/event-stream")
 	c.Header().Set("Cache-Control", "no-cache")
@@ -757,6 +734,8 @@ func subscribeHeaders(c sseContext) {
 	c.Flush()
 }
 
+// a standard function to keep a handler from returning and invalidating its
+// readers and writers until the keep-alive connection is killed
 func keepSubscriptionAlive(c sseContext) {
 	for {
 		select {
@@ -765,7 +744,7 @@ func keepSubscriptionAlive(c sseContext) {
 			slog.Info("Client closed connection")
 			return
 		case <-time.After(10 * time.Second):
-			// Send next count
+			// Send keep alive comment to prevent the client from closing the connection from inactivity
 			c.Write([]byte(": Keep Alive comment"))
 			c.Flush()
 		}

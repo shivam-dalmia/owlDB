@@ -53,6 +53,10 @@ type Interval struct {
 	L, R string
 }
 
+func (i Interval) GetInterval() Interval {
+	return i
+}
+
 // a system accessor provides safe, concurrent access to the underlying data system
 type SystemAccessor interface {
 	CreateDatabaseCommand(path GetPather) (err error)
@@ -61,7 +65,7 @@ type SystemAccessor interface {
 	DeleteCollectionCommand(path GetPather) (err error)
 	GetDatabaseCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []document.Document, err error)
 	GetCollectionCommand(path GetPather, subscribe bool, stream SseContext, interval Interval) (docs []document.Document, err error)
-	PutDocumentCommand(command PutDocumentCommand) (replaced bool, err error)
+	PutDocumentCommand(command PutDocumentCommand) (previouslyHere bool, err error)
 	DeleteDocumentCommand(path GetPather) (err error)
 	GetDocumentCommand(path GetPather, subscribe bool, stream SseContext) (doc document.Document, err error)
 	PatchDocumentCommand(command PatchDocumentCommand) (attempted bool, err error)

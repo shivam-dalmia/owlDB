@@ -104,25 +104,44 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		}
 	}
 
-	// upsert document to skiplist
-	replaced, err := d.documents.Upsert(name, check)
-	if err != nil {
-		if _, f := d.documents.Find(name); f {
-			return true, err
-		}
-		return false, err
+	previouslyHere, err := d.documents.Upsert(name, check)
+	if !previouslyHere && err == nil {
+		doc, _ := d.documents.Find(name)
+		doc.SendUpdateStatus()
 	}
-	return replaced, nil
+	// upsert document to skiplist
+	if err != nil {
+		_, previouslyHere = d.documents.Find(name)
+	}
+
+	return previouslyHere, err
+}
+
+func contains[V comparable](s []V, e V) bool {
+	for _, a := range s {
+		if a == e {
+			return true
+		}
+	}
+	return false
 }
 
 // Deletes document from database
 func (d *Database) DeleteDocument(name string) error {
+	paths, _ := d.GetAllPathsInSubInterval()
 	doc, waspresent := d.documents.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
+	if contains[string](paths, doc.GetRelativePath()) {
+		d.subscriber.SseSend("delete", []byte("\""+doc.GetRelativePath()+"\""))
+	}
 	doc.Delete()
 	return nil
+}
+
+func (d *Database) GetSubscriber() subscribeabledocument.SseSender {
+	return d.subscriber
 }
 
 // Initializes an empty document
@@ -156,6 +175,20 @@ func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) (
 	return docs, nil
 }
 
+// Retrieves all the documents of the database
+func (d *Database) GetAllPathsInSubInterval() ([]string, error) {
+	docsWithNames, err := d.documents.Query(context.Background(), d.subscriberInterval.L, d.subscriberInterval.R)
+	if err != nil {
+		return nil, err
+	}
+
+	var docs []string
+	for doc := range docsWithNames {
+		docs = append(docs, docsWithNames[doc].Value.GetRelativePath())
+	}
+	return docs, nil
+}
+
 // Returns the number of documents in database
 func (d *Database) NumDocs() int {
 	docsWithNames, _ := d.documents.Query(context.Background(), "", "")
@@ -179,7 +212,7 @@ func (d *Database) SendUpdateStatus() {
 }
 
 func (d *Database) Subscribe(subscriber subscribeabledocument.SseContext, interval systemAccessor.Interval) {
-	sub := subscribeabledocument.Sub{subscriber}
+	sub := subscribeabledocument.Sub{Ctx: subscriber}
 	d.subscriber = sub
 	d.subscriberInterval = interval
 	go func() {

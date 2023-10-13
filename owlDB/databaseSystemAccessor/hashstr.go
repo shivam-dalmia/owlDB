@@ -1,4 +1,4 @@
-package hashstring
+package databaseSystemAccessor
 
 import (
 	"encoding/base32"
@@ -7,12 +7,14 @@ import (
 	"math/rand"
 )
 
+// Hash a string to a number
 func hashStr(s string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte(s))
 	return int64(h.Sum64())
 }
 
+// Seed this with a deterministic string of your choice
 func HashStringToName(seed string) string {
 	r := rand.New(rand.NewSource(hashStr(seed)))
 	b := make([]byte, 7)
