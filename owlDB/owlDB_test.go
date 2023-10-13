@@ -12,6 +12,20 @@ import (
 var schemaFileName = "./schemas/schemaEmpty.json"
 var schema, _ = jsonSchema.NewSchema(schemaFileName)
 
+func TestCreateDatabaseInvalid(t *testing.T) {
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
+	err := system.CreateDatabase("bozo database")
+	if err != nil {
+		t.Error(err)
+	}
+
+	err = system.CreateDatabase("bozo database")
+	if err == nil {
+		t.Error(err)
+	}
+}
+
 // check behavior when database does not exist
 func TestGetDatabaseInvalid(t *testing.T) {
 	skipList := skiplist.New[string, *Database]()
@@ -32,6 +46,38 @@ func TestGetDatabaseValid(t *testing.T) {
 
 	_, err := system.GetDatabase("bozo database")
 	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDeleteDatabase(t *testing.T) {
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
+	system.CreateDatabase("bozo database")
+
+	err := system.DeleteDatabase("bozo database")
+	if err != nil {
+		t.Error(err)
+	}
+
+	_, err = system.GetDatabase("bozo database")
+	if err == nil {
+		t.Error(err)
+	}
+}
+
+func TestDeleteDatabaseInvalid(t *testing.T) {
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
+	system.CreateDatabase("bozo database")
+
+	err := system.DeleteDatabase("bozo database")
+	if err != nil {
+		t.Error(err)
+	}
+
+	err = system.DeleteDatabase("bozo database")
+	if err == nil {
 		t.Error(err)
 	}
 }
@@ -71,20 +117,6 @@ func TestGetDocumentInvalid(t *testing.T) {
 	database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
 
 	_, err = database.GetDocument("new")
-	if err == nil {
-		t.Error(err)
-	}
-}
-
-func TestNewSchema(t *testing.T) {
-	_, err := jsonSchema.NewSchema("./schemas/schema1.json")
-	if err != nil {
-		t.Error(err)
-	}
-}
-
-func TestBadPathSchema(t *testing.T) {
-	_, err := jsonSchema.NewSchema("./schema/schema1.json")
 	if err == nil {
 		t.Error(err)
 	}

@@ -85,8 +85,10 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		return false, errors.New("document does not confrom to the JSON schema")
 	}
 
+	// check function for document
 	check := func(name string, currValue document.Document, exists bool) (document.Document, error) {
 		if exists {
+			// update metadata
 			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
 				currValue.SetContents(contents, user)
 				return currValue, nil
@@ -102,6 +104,7 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		}
 	}
 
+	// upsert document to skiplist
 	replaced, err := d.documents.Upsert(name, check)
 	if err != nil {
 		if _, f := d.documents.Find(name); f {
@@ -112,12 +115,13 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 	return replaced, nil
 }
 
+// Deletes document from database
 func (d *Database) DeleteDocument(name string) error {
 	doc, waspresent := d.documents.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
-	doc.(document.Document).Delete()
+	doc.Delete()
 	return nil
 }
 
@@ -135,7 +139,7 @@ func (d *Database) GetDocument(name string) (document.Document, error) {
 	return value, nil
 }
 
-// Retrieves all the documents of the database
+// Retrieves all the documents of the database within an interval
 func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) ([]document.Document, error) {
 	if d.documents == nil {
 		return nil, fmt.Errorf("no documents")
@@ -152,6 +156,7 @@ func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) (
 	return docs, nil
 }
 
+// Returns the number of documents in database
 func (d *Database) NumDocs() int {
 	docsWithNames, _ := d.documents.Query(context.Background(), "", "")
 	return len(docsWithNames)
