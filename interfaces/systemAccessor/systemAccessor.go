@@ -1,3 +1,4 @@
+// An interface fo safe concurrent access of a system
 package systemAccessor
 
 import (
