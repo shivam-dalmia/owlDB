@@ -41,6 +41,7 @@ func TestInvalidValidate(t *testing.T) {
 		t.Error(err)
 	}
 
+	// checks that does not pass validation
 	valid, err := schema2.ValidateDocument(contents)
 	if valid {
 		t.Error(err)
@@ -59,6 +60,7 @@ func TestValidValidate(t *testing.T) {
 		t.Error(err)
 	}
 
+	// checks validation passes
 	valid, err := schema.ValidateDocument(contents)
 	if !valid {
 		t.Error(err)
@@ -72,6 +74,7 @@ func TestValidateNil(t *testing.T) {
 		t.Error(err)
 	}
 
+	// cannot validate nil
 	_, err = schema4.ValidateDocument(nil)
 	if err == nil {
 		t.Error(err)

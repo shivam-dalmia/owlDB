@@ -1,3 +1,4 @@
+// This package contains the schema compiler and a validate method against a schema.
 package jsonSchema
 
 import (
