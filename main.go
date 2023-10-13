@@ -45,6 +45,7 @@ func main() {
 	schema, err := jsonSchema.NewSchema(schemaFileName)
 	if err != nil {
 		slog.Error(err.Error())
+		return
 	}
 	systemSkipList := skiplist.New[string, *owlDB.Database]()
 	auther := auth.NewEAuth()
