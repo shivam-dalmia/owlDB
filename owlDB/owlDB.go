@@ -85,8 +85,10 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		return false, errors.New("document does not confrom to the JSON schema")
 	}
 
+	// check function for document
 	check := func(name string, currValue document.Document, exists bool) (document.Document, error) {
 		if exists {
+			// update metadata
 			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
 				currValue.SetContents(contents, user)
 				return currValue, nil
@@ -107,6 +109,7 @@ func (d *Database) UpdateDocument(path string, name string, contents []byte, use
 		doc, _ := d.documents.Find(name)
 		doc.SendUpdateStatus()
 	}
+	// upsert document to skiplist
 	if err != nil {
 		_, previouslyHere = d.documents.Find(name)
 	}
@@ -123,6 +126,7 @@ func contains[V comparable](s []V, e V) bool {
 	return false
 }
 
+// Deletes document from database
 func (d *Database) DeleteDocument(name string) error {
 	paths, _ := d.GetAllPathsInSubInterval()
 	doc, waspresent := d.documents.Remove(name)
@@ -154,7 +158,7 @@ func (d *Database) GetDocument(name string) (document.Document, error) {
 	return value, nil
 }
 
-// Retrieves all the documents of the database
+// Retrieves all the documents of the database within an interval
 func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) ([]document.Document, error) {
 	if d.documents == nil {
 		return nil, fmt.Errorf("no documents")
@@ -185,6 +189,7 @@ func (d *Database) GetAllPathsInSubInterval() ([]string, error) {
 	return docs, nil
 }
 
+// Returns the number of documents in database
 func (d *Database) NumDocs() int {
 	docsWithNames, _ := d.documents.Query(context.Background(), "", "")
 	return len(docsWithNames)

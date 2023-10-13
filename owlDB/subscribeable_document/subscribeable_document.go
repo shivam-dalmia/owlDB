@@ -17,6 +17,7 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/skiplist"
 )
 
+// Interface that contains the ability to validate against a schema
 type SchemaValidator interface {
 	ValidateDocument(data []byte) (bool, error)
 }
@@ -27,6 +28,7 @@ func (d DocumentFactoryFunc) NewDocument(path string, contents []byte, user stri
 	return d(path, contents, user, parent, schema)
 }
 
+// Concrete implementation of initializing a document
 func MakeDocument(path string, contents []byte, user string, parent Parent, schema SchemaValidator) document.Document {
 	var doc SubscribableDocument
 	doc.subscriber = NoSubscriber{}
@@ -184,10 +186,12 @@ func (d *SubscribableDocument) SetRelativePath(path string) {
 	d.relativePath = path
 }
 
+// Sets all of collections stored in document
 func (d *SubscribableDocument) SetCollections(skipList concurrentList.SkipList[string, *Collection]) {
 	d.collections = skipList
 }
 
+// Gets a collection stored in a document
 func (d *SubscribableDocument) GetCollection(name string) (*Collection, error) {
 	value, exists := d.collections.Find(name)
 	if !exists {
@@ -196,6 +200,7 @@ func (d *SubscribableDocument) GetCollection(name string) (*Collection, error) {
 	return value, nil
 }
 
+// Creates a collection to be put in a document
 func (d *SubscribableDocument) CreateCollection(name string) (bool, error) {
 	check := func(name string, currValue *Collection, exists bool) (*Collection, error) {
 		if exists {
@@ -207,6 +212,7 @@ func (d *SubscribableDocument) CreateCollection(name string) (bool, error) {
 	return d.collections.Upsert(name, check)
 }
 
+// Deletes a collection from a document
 func (d *SubscribableDocument) DeleteCollection(name string) error {
 	_, waspresent := d.collections.Remove(name)
 	if !waspresent {
@@ -215,6 +221,7 @@ func (d *SubscribableDocument) DeleteCollection(name string) error {
 	return nil
 }
 
+// Concrete implementation of a collection
 type Collection struct {
 	documents          concurrentList.SkipList[string, document.Document]
 	fac                DocumentFactory
@@ -223,6 +230,7 @@ type Collection struct {
 	schema             SchemaValidator
 }
 
+// Constructor for a collection
 func NewCollection(fac DocumentFactory, schema SchemaValidator) *Collection {
 	d := Collection{fac: fac, schema: schema}
 	return &d
@@ -240,6 +248,7 @@ func (c *Collection) UpdateDocument(path string, name string, contents []byte, u
 		return false, errors.New("document does not confrom to the JSON schema")
 	}
 
+	// check function for document nodes in skiplist
 	check := func(name string, currValue document.Document, exists bool) (document.Document, error) {
 		if exists {
 			if timestamp == 0 || currValue.GetMeta().LastModifiedAt == timestamp {
@@ -268,6 +277,7 @@ func (c *Collection) UpdateDocument(path string, name string, contents []byte, u
 	return previouslyHere, err
 }
 
+// Deletes a document from a collection
 func (c *Collection) DeleteDocument(name string) error {
 	paths, _ := c.GetAllPathsInSubInterval()
 	doc, waspresent := c.documents.Remove(name)
@@ -282,6 +292,7 @@ func (c *Collection) DeleteDocument(name string) error {
 	return nil
 }
 
+// Gets a document from a collection
 func (c *Collection) GetDocument(name string) (document.Document, error) {
 	value, exists := c.documents.Find(name)
 	if !exists {
@@ -318,6 +329,7 @@ func (c *Collection) GetAllPathsInSubInterval() ([]string, error) {
 	return docs, nil
 }
 
+// Gets the number of documents in a collection
 func (c *Collection) NumDocs() int {
 	docsWithNames, _ := c.documents.Query(context.Background(), "", "")
 	return len(docsWithNames)

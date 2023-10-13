@@ -1,3 +1,4 @@
+// This package contains the concrete implementation of a skiplist.
 package skiplist
 
 import (
@@ -12,23 +13,26 @@ import (
 	"github.com/RICE-COMP318-FALL23/owldb-p1group11/interfaces/concurrentList"
 )
 
+// Concrete implementation of a node in the skiplist
 type node[K cmp.Ordered, V any] struct {
 	sync.Mutex
 	key         K
 	value       V
-	topLevel    int
-	marked      atomic.Bool
-	fullyLinked atomic.Bool
-	next        []atomic.Pointer[node[K, V]]
+	topLevel    int                          // highest level the node will appear in skiplist
+	marked      atomic.Bool                  // marked for removal
+	fullyLinked atomic.Bool                  // node is fully linked in skiplist
+	next        []atomic.Pointer[node[K, V]] // next node in skiplist at each level
 }
 
 type SkipList[K cmp.Ordered, V any] struct {
 	head      *node[K, V]
 	tail      *node[K, V]
-	timeStamp atomic.Int64
+	timeStamp atomic.Int64 // atomic counter of inserts and removes
 }
 
+// initializes a new skiplist
 func New[K cmp.Ordered, V any]() *SkipList[K, V] {
+	// initialize head and tail nodes
 	tail := new(node[K, V])
 	head := new(node[K, V])
 	head.topLevel = rand.Intn(7) + 3
@@ -50,6 +54,7 @@ func New[K cmp.Ordered, V any]() *SkipList[K, V] {
 	return &SkipList[K, V]{head: head, tail: tail}
 }
 
+// finds a node in the skiplist with the given key
 func (s *SkipList[K, V]) Find(key K) (V, bool) {
 	levelFound, _, succs := s.find(key)
 	if levelFound == -1 {
@@ -59,6 +64,7 @@ func (s *SkipList[K, V]) Find(key K) (V, bool) {
 	return found.value, found.fullyLinked.Load() && !found.marked.Load()
 }
 
+// inserts or updates a node in the skiplist with the given key
 func (s *SkipList[K, V]) Upsert(key K, check concurrentList.UpdateCheck[K, V]) (bool, error) {
 	foundNode, exists := s.findNode(key)
 	foundNode.Lock()
@@ -82,6 +88,7 @@ func (s *SkipList[K, V]) Upsert(key K, check concurrentList.UpdateCheck[K, V]) (
 	return false, nil
 }
 
+// removes a node from the skiplist with the given key
 func (s *SkipList[K, V]) Remove(key K) (removedValue V, removed bool) {
 	var victim *node[K, V] // Victim node to remove
 	isMarked := false      // Have we already marked the victim?
@@ -188,14 +195,18 @@ func (s *SkipList[K, V]) Remove(key K) (removedValue V, removed bool) {
 	}
 }
 
+// returns all the key-value pairs stored in the skiplist between two key values (inclusive)
 func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurrentList.Pair[K, V], error) {
 	for {
+		// get current time stamp
 		oldTimeStamp := s.timeStamp.Load()
 
+		// if start is zero-value, then start with head's successor on level 0
 		if start == *new(K) {
 			start = s.head.next[0].Load().key
 		}
 
+		// look for starting node
 		levelFound, _, succs := s.find(start)
 		var currNode *node[K, V]
 		if levelFound == -1 {
@@ -204,17 +215,19 @@ func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurren
 			currNode = succs[levelFound]
 		}
 
+		// create output
 		output := make([]concurrentList.Pair[K, V], 0)
 		for (end == *new(K) || currNode.key <= end) && currNode.key != *new(K) {
 			output = append(output, concurrentList.Pair[K, V]{Key: currNode.key, Value: currNode.value})
 			currNode = currNode.next[0].Load()
 		}
 
+		// check if context is cancelled
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		default:
-
+			// compare atomic time stamp to before output was created
 			if oldTimeStamp == s.timeStamp.Load() {
 				return output, nil
 			}
@@ -223,6 +236,7 @@ func (s *SkipList[K, V]) Query(ctx context.Context, start K, end K) ([]concurren
 	}
 }
 
+// finds the node in the skiplist with the given key
 func (s *SkipList[K, V]) findNode(key K) (*node[K, V], bool) {
 	foundLevel, _, succs := s.find(key)
 	if foundLevel == -1 {
@@ -232,6 +246,7 @@ func (s *SkipList[K, V]) findNode(key K) (*node[K, V], bool) {
 	return found, found.fullyLinked.Load() && !found.marked.Load()
 }
 
+// finds the predecessor and successor nodes of a given key and the first level the key is found (if applicable)
 func (s *SkipList[K, V]) find(key K) (int, []*node[K, V], []*node[K, V]) {
 	foundLevel := -1
 	pred := s.head
@@ -241,10 +256,12 @@ func (s *SkipList[K, V]) find(key K) (int, []*node[K, V], []*node[K, V]) {
 	succs := make([]*node[K, V], s.head.topLevel+1)
 	for level >= 0 {
 		curr := pred.next[level].Load()
+		// check if past the key or reached the end of the skiplist
 		for key > curr.key && curr.key != *new(K) {
 			pred = curr
 			curr = pred.next[level].Load()
 		}
+		// sets the first level the key is found if it exists in skiplist
 		if foundLevel == -1 && key == curr.key {
 			foundLevel = level
 		}
@@ -347,6 +364,7 @@ func (s *SkipList[K, V]) insert(key K, value V) bool {
 	}
 }
 
+// creates a new node
 func (s *SkipList[K, V]) newNode(key K, value V, topLevel int) *node[K, V] {
 	newNode := node[K, V]{
 		key:      key,
@@ -357,12 +375,14 @@ func (s *SkipList[K, V]) newNode(key K, value V, topLevel int) *node[K, V] {
 	return &newNode
 }
 
+// randomly generates a top level for a node in the skiplist
 func (s *SkipList[K, V]) randomLevelGenerator() int {
 	level := 0
 	for {
 		chance := rand.Float64()
 		if chance < 0.5 {
 			level += 1
+			// top level of any node cannot exceed max level
 			if level == s.head.topLevel {
 				return level
 			}
