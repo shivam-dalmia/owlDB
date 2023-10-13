@@ -41,6 +41,7 @@ func (s *System) CreateDatabase(name string) error {
 	return err
 }
 
+// Deletes a top-level database from the system
 func (s *System) DeleteDatabase(name string) error {
 	_, waspresent := s.databases.Remove(name)
 	if !waspresent {
