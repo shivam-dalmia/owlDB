@@ -48,7 +48,7 @@ type DocumentFactory interface {
 
 type Parent interface {
 	GetSubscriber() SseSender
-	GetAllPathsInSubInterval() ([]string, error)
+	GetAllPathsInSubInterval() (map[string]struct{}, error)
 }
 
 type SseContext interface {
@@ -152,15 +152,6 @@ func (d *SubscribableDocument) SetContents(contents []byte, user string) {
 	d.SendUpdateStatus()
 }
 
-func contains[V comparable](s []V, e V) bool {
-	for _, a := range s {
-		if a == e {
-			return true
-		}
-	}
-	return false
-}
-
 func (d *SubscribableDocument) SendUpdateStatus() {
 	// if the get succeeded we build the response
 	ret, err := json.Marshal(struct {
@@ -174,7 +165,7 @@ func (d *SubscribableDocument) SendUpdateStatus() {
 	}
 	d.subscriber.SseSend("update", ret)
 	paths, _ := d.parent.GetAllPathsInSubInterval()
-	if contains[string](paths, d.GetRelativePath()) {
+	if _, ok := paths[d.GetRelativePath()]; ok {
 		d.parent.GetSubscriber().SseSend("update", ret)
 	}
 }
@@ -285,7 +276,7 @@ func (c *Collection) DeleteDocument(name string) error {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
 
-	if contains[string](paths, doc.GetRelativePath()) {
+	if _, ok := paths[doc.GetRelativePath()]; ok {
 		c.subscriber.SseSend("delete", []byte("\""+doc.GetRelativePath()+"\""))
 	}
 	doc.Delete()
@@ -316,15 +307,15 @@ func (c *Collection) GetAllDocumentsInInterval(interval systemAccessor.Interval)
 }
 
 // Retrieves all the documents of the database
-func (c *Collection) GetAllPathsInSubInterval() ([]string, error) {
+func (c *Collection) GetAllPathsInSubInterval() (map[string]struct{}, error) {
 	docsWithNames, err := c.documents.Query(context.Background(), c.subscriberInterval.L, c.subscriberInterval.R)
 	if err != nil {
 		return nil, err
 	}
 
-	var docs []string
+	var docs map[string]struct{} = make(map[string]struct{})
 	for doc := range docsWithNames {
-		docs = append(docs, docsWithNames[doc].Value.GetRelativePath())
+		docs[docsWithNames[doc].Value.GetRelativePath()] = struct{}{}
 	}
 	return docs, nil
 }

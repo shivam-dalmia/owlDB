@@ -342,7 +342,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				path = path[1:]
 				name := path[len(path)-1]
 
-				previouslyHere, err := col.UpdateDocument(strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser(), command.GetTimestamp())
+				previouslyHere, err := col.UpdateDocument("/" + strings.Join(command.GetPath()[2:], "/"), name, command.GetContents(), command.GetUser(), command.GetTimestamp())
 				errchan <- err
 				status <- previouslyHere
 			case command := <-doPostDatabaseCommand:
@@ -358,7 +358,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", dat.NumDocs()))
 
-				dat.UpdateDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
+				dat.UpdateDocument("/" + strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
 				errchan <- nil
 				status <- name
 			case command := <-doPostCollectionCommand:
@@ -374,7 +374,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", col.NumDocs()))
 
-				col.UpdateDocument(strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
+				col.UpdateDocument("/" + strings.Join(command.GetPath()[2:], "/")+name, name, command.GetContents(), command.GetUser(), 0)
 				errchan <- nil
 				status <- name
 			case command := <-doGetDocumentCommand:
