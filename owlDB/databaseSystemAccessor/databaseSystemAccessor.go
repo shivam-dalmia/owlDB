@@ -158,6 +158,7 @@ func (s databaseSystemAccessor) DeleteDocumentCommand(path systemAccessor.GetPat
 // Add a document with a body to the collection (used by collection POST)
 func (s databaseSystemAccessor) PostCollectionCommand(command systemAccessor.PutDocumentCommand) (name string, err error) {
 	s.doPostCollectionCommand <- command
+
 	err, name = <-s.errchan, (<-s.databaseResponse).(string)
 	return
 }
@@ -353,7 +354,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				dat, err := s.GetDatabase(path[0])
 				if err != nil {
 					errchan <- err
-					status <- false
+					status <- ""
 					continue currentCommand
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", dat.NumDocs()))
@@ -369,7 +370,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				col, err := s.FollowPathToCollection(path)
 				if err != nil {
 					errchan <- err
-					status <- false
+					status <- ""
 					continue currentCommand
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", col.NumDocs()))

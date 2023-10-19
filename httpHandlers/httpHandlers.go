@@ -297,7 +297,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		name, err := o.systemAccessor.PostDatabaseCommand(putDoc{path: path, contents: body, user: user})
 		if err != nil {
 			slog.Warn(err.Error())
-			w.WriteHeader(http.StatusBadRequest)
+			w.WriteHeader(http.StatusNotFound)
 			w.Write(jsonMustMarshal(err.Error()))
 			break
 		}
