@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// Tests correct initialization of empty Skiplist
 func TestNewSkiplist(t *testing.T) {
 	skiplist := New[string, int]()
 	if skiplist.head == nil {
@@ -19,6 +20,7 @@ func TestNewSkiplist(t *testing.T) {
 	}
 }
 
+// Tests that find returns without error for an existing key
 func TestFindExistingKey(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -45,6 +47,7 @@ func TestFindExistingKey(t *testing.T) {
 	}
 }
 
+// Tests that errors are returned for trying to find a non-existant key
 func TestFindNonExistingKey(t *testing.T) {
 	skiplist := New[string, int]()
 
@@ -57,6 +60,7 @@ func TestFindNonExistingKey(t *testing.T) {
 	}
 }
 
+// Tests that multiple sequential Upserts all succeed
 func TestMultipleUpserts(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -106,6 +110,7 @@ func TestMultipleUpserts(t *testing.T) {
 
 }
 
+// Tests that if replacement is not allowed then Upsert errors
 func TestUpsertReplaceNotAllowed(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -132,6 +137,7 @@ func TestUpsertReplaceNotAllowed(t *testing.T) {
 	}
 }
 
+// Tests that remove returns the removed value from the Skiplist
 func TestRemove(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -167,6 +173,7 @@ func TestRemove(t *testing.T) {
 
 }
 
+// Tests that a remove call does not do anything when the node is already marked
 func TestRemoveAlreadyMarked(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -196,6 +203,7 @@ func TestRemoveAlreadyMarked(t *testing.T) {
 
 }
 
+// Test that remove does not do anything when key does not exist in Skiplist
 func TestRemoveNonExistantNode(t *testing.T) {
 	skiplist := New[string, int]()
 
@@ -208,6 +216,7 @@ func TestRemoveNonExistantNode(t *testing.T) {
 	}
 }
 
+// Tests that Query works on the whole interval
 func TestQueryAll(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -293,6 +302,7 @@ func TestQueryAll(t *testing.T) {
 
 }
 
+// Tests that Query works on a bounded interval
 func TestQueryBounded(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -374,6 +384,7 @@ func TestQueryBounded(t *testing.T) {
 
 }
 
+// Tests that Query errors (does not return anything) if cancelled before completion
 func TestQueryWithCancelledContext(t *testing.T) {
 	skiplist := New[string, int]()
 	ctx := context.Background()

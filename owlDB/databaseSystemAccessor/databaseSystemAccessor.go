@@ -158,7 +158,6 @@ func (s databaseSystemAccessor) DeleteDocumentCommand(path systemAccessor.GetPat
 // Add a document with a body to the collection (used by collection POST)
 func (s databaseSystemAccessor) PostCollectionCommand(command systemAccessor.PutDocumentCommand) (name string, err error) {
 	s.doPostCollectionCommand <- command
-
 	err, name = <-s.errchan, (<-s.databaseResponse).(string)
 	return
 }
