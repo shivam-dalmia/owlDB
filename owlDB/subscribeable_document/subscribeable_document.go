@@ -205,9 +205,13 @@ func (d *SubscribableDocument) CreateCollection(name string) (bool, error) {
 
 // Deletes a collection from a document
 func (d *SubscribableDocument) DeleteCollection(name string) error {
-	_, waspresent := d.collections.Remove(name)
+	col, waspresent := d.collections.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
+	}
+	results, _ := col.documents.Query(context.Background(), "", "")
+	for _, pair := range results {
+		pair.Value.Delete()
 	}
 	return nil
 }

@@ -42,9 +42,14 @@ func (s *System) CreateDatabase(name string) error {
 }
 
 func (s *System) DeleteDatabase(name string) error {
-	_, waspresent := s.databases.Remove(name)
+
+	dat, waspresent := s.databases.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove database, %s not found", name)
+	}
+	results, _ := dat.documents.Query(context.Background(), "", "")
+	for _, pair := range results {
+		pair.Value.Delete()
 	}
 	return nil
 }
