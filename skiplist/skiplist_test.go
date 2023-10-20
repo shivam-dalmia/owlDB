@@ -3,9 +3,12 @@ package skiplist
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math/rand"
 	"testing"
 )
 
+// Tests correct initialization of empty Skiplist
 func TestNewSkiplist(t *testing.T) {
 	skiplist := New[string, int]()
 	if skiplist.head == nil {
@@ -19,6 +22,7 @@ func TestNewSkiplist(t *testing.T) {
 	}
 }
 
+// Tests that find returns without error for an existing key
 func TestFindExistingKey(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -45,6 +49,7 @@ func TestFindExistingKey(t *testing.T) {
 	}
 }
 
+// Tests that errors are returned for trying to find a non-existant key
 func TestFindNonExistingKey(t *testing.T) {
 	skiplist := New[string, int]()
 
@@ -57,6 +62,7 @@ func TestFindNonExistingKey(t *testing.T) {
 	}
 }
 
+// Tests that multiple sequential Upserts all succeed
 func TestMultipleUpserts(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -106,6 +112,32 @@ func TestMultipleUpserts(t *testing.T) {
 
 }
 
+// Tests that Upsert works for a large amount of calls
+func TestManyUpserts(t *testing.T) {
+	skiplist := New[int, int]()
+	check1 := func(key int, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 1000; i++ {
+		updated, err := skiplist.Upsert(i, check1)
+		if err != nil {
+			t.Error(err)
+		}
+		if updated {
+			t.Error()
+		}
+		_, exists := skiplist.Find(i)
+		if !exists {
+			t.Error("key not found")
+		}
+	}
+}
+
+// Tests that if replacement is not allowed then Upsert errors
 func TestUpsertReplaceNotAllowed(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -132,6 +164,28 @@ func TestUpsertReplaceNotAllowed(t *testing.T) {
 	}
 }
 
+// Test Upsert is self-concurrent safe
+func TestConcurrentUpserts(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+}
+
+// Tests that remove returns the removed value from the Skiplist
 func TestRemove(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -167,6 +221,7 @@ func TestRemove(t *testing.T) {
 
 }
 
+// Tests that a remove call does not do anything when the node is already marked
 func TestRemoveAlreadyMarked(t *testing.T) {
 	skiplist := New[string, int]()
 	check := func(name string, currValue int, exists bool) (int, error) {
@@ -196,6 +251,7 @@ func TestRemoveAlreadyMarked(t *testing.T) {
 
 }
 
+// Test that remove does not do anything when key does not exist in Skiplist
 func TestRemoveNonExistantNode(t *testing.T) {
 	skiplist := New[string, int]()
 
@@ -208,6 +264,72 @@ func TestRemoveNonExistantNode(t *testing.T) {
 	}
 }
 
+// Test Remove is self-concurrent safe
+func TestConcurrentRemove(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, removed := skiplist.Remove(name)
+			if !removed {
+				t.Error()
+			}
+		}()
+	}
+}
+
+// Test Upsert and Remove are concurrent safe with each other
+func TestConcurrentUpsertRemove(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			choice := rand.Intn(2)
+			if choice > 0 {
+				_, err := skiplist.Upsert(name, check1)
+				if err != nil {
+					t.Error(err)
+				}
+			} else {
+				skiplist.Remove(name)
+			}
+		}()
+	}
+}
+
+// Tests that Query works on the whole interval
 func TestQueryAll(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -293,6 +415,7 @@ func TestQueryAll(t *testing.T) {
 
 }
 
+// Tests that Query works on a bounded interval
 func TestQueryBounded(t *testing.T) {
 	skiplist := New[string, int]()
 	check1 := func(name string, currValue int, exists bool) (int, error) {
@@ -374,6 +497,7 @@ func TestQueryBounded(t *testing.T) {
 
 }
 
+// Tests that Query errors (does not return anything) if cancelled before completion
 func TestQueryWithCancelledContext(t *testing.T) {
 	skiplist := New[string, int]()
 	ctx := context.Background()

@@ -17,9 +17,9 @@ import (
 
 // Concrete implementation of the overarching system
 type System struct {
-	databases concurrentList.SkipList[string, *Database]
-	fac       subscribeabledocument.DocumentFactory
-	schema    subscribeabledocument.SchemaValidator
+	databases concurrentList.SkipList[string, *Database] // top level databases stored in system
+	fac       subscribeabledocument.DocumentFactory      // factory for document creation
+	schema    subscribeabledocument.SchemaValidator      // document schema
 }
 
 // System constructor
@@ -61,11 +61,11 @@ func (s *System) GetDatabase(name string) (*Database, error) {
 
 // Concrete implementation of a database
 type Database struct {
-	documents          concurrentList.SkipList[string, document.Document]
-	fac                subscribeabledocument.DocumentFactory
-	subscriber         subscribeabledocument.SseSender
-	subscriberInterval systemAccessor.Interval
-	schema             subscribeabledocument.SchemaValidator
+	documents          concurrentList.SkipList[string, document.Document] // documents stored in database
+	fac                subscribeabledocument.DocumentFactory              // factory for document creation
+	subscriber         subscribeabledocument.SseSender                    // represents subscription to database
+	subscriberInterval systemAccessor.Interval                            // interval of the subscription
+	schema             subscribeabledocument.SchemaValidator              // document schema
 }
 
 // Database constructor
@@ -141,6 +141,7 @@ func (d *Database) DeleteDocument(name string) error {
 	return nil
 }
 
+// Returns subscriber of database
 func (d *Database) GetSubscriber() subscribeabledocument.SseSender {
 	return d.subscriber
 }
