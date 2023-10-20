@@ -3,6 +3,8 @@ package skiplist
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math/rand"
 	"testing"
 )
 
@@ -133,7 +135,6 @@ func TestManyUpserts(t *testing.T) {
 			t.Error("key not found")
 		}
 	}
-
 }
 
 // Tests that if replacement is not allowed then Upsert errors
@@ -160,6 +161,27 @@ func TestUpsertReplaceNotAllowed(t *testing.T) {
 	}
 	if err == nil {
 		t.Error()
+	}
+}
+
+// Test Upsert is self-concurrent safe
+func TestConcurrentUpserts(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
 	}
 }
 
@@ -239,6 +261,71 @@ func TestRemoveNonExistantNode(t *testing.T) {
 	}
 	if value != 0 {
 		t.Error()
+	}
+}
+
+// Test Remove is self-concurrent safe
+func TestConcurrentRemove(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, removed := skiplist.Remove(name)
+			if !removed {
+				t.Error()
+			}
+		}()
+	}
+}
+
+// Test Upsert and Remove are concurrent safe with each other
+func TestConcurrentUpsertRemove(t *testing.T) {
+	skiplist := New[string, int]()
+	check1 := func(key string, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 1000000; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			_, err := skiplist.Upsert(name, check1)
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	for i := 1; i < 10000000; i++ {
+		name := fmt.Sprint(i)
+		go func() {
+			choice := rand.Intn(2)
+			if choice > 0 {
+				_, err := skiplist.Upsert(name, check1)
+				if err != nil {
+					t.Error(err)
+				}
+			} else {
+				skiplist.Remove(name)
+			}
+		}()
 	}
 }
 

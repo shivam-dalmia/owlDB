@@ -31,10 +31,10 @@ func main() {
 	var server http.Server
 	var port int
 	var err error
-	// Your code goes here.
+
+	// Flag Parsing
 	var schemaFileName string
 	var tokenFileName string
-
 	var pFlag = flag.Int("p", 3318, "port to listen on")
 	flag.StringVar(&schemaFileName, "s", "", "JSON schema file that must be used to validate all documents in the database")
 	flag.StringVar(&tokenFileName, "t", "", "JSON file that contains a single JSON object mapping string user names to string tokens")
@@ -42,21 +42,25 @@ func main() {
 
 	port = *pFlag
 
+	// compiles schema
 	schema, err := jsonSchema.NewSchema(schemaFileName)
 	if err != nil {
 		slog.Error(err.Error())
 		return
 	}
+
+	// Initialize System Skiplist Data Structure
 	systemSkipList := skiplist.New[string, *owlDB.Database]()
+
+	// Initialize Auth
 	auther := auth.NewEAuth()
 	auther.LoadTokens(tokenFileName)
+
+	// Initialize Router
 	router := httpHandlers.NewOwlDBRouter(PathParserFunc(pathparsing.ParsePath),
 		databaseSystemAccessor.NewDatabaseSystemAccessor(owlDB.NewSystem(systemSkipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))), auther)
 	server.Handler = router
 	server.Addr = fmt.Sprintf("localhost:%d", port)
-	// The following code should go last and remain unchanged.
-	// Note that you must actually initialize 'server' and 'port'
-	// before this.
 
 	// signal.Notify requires the channel to be buffered
 	ctrlc := make(chan os.Signal, 1)
