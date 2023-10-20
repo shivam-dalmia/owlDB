@@ -9,10 +9,12 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
+// A concrete wrapper of a json Schema
 type SchemaValidator struct {
 	schema *jsonschema.Schema
 }
 
+// Compiles a schema and wraps it
 func NewSchema(schemaFilename string) (*SchemaValidator, error) {
 	// make sure filenames was received
 	if schemaFilename == "" {
@@ -31,6 +33,7 @@ func NewSchema(schemaFilename string) (*SchemaValidator, error) {
 	return &SchemaValidator{schema: schema}, nil
 }
 
+// Validates data in the form of byte array against schema
 func (s *SchemaValidator) ValidateDocument(data []byte) (bool, error) {
 	// Unmarshal JSON data
 	var d interface{}

@@ -170,7 +170,7 @@ func (d *SubscribableDocument) SendUpdateStatus() {
 	}
 }
 
-// sets the path to the document
+// Sets the path to the document
 func (d *SubscribableDocument) SetRelativePath(path string) {
 	// update Metadata
 
@@ -231,6 +231,7 @@ func NewCollection(fac DocumentFactory, schema SchemaValidator) *Collection {
 	return &d
 }
 
+// Updates a Document in Collection
 func (c *Collection) UpdateDocument(path string, name string, contents []byte, user string, timestamp int64) (replaced bool, err error) {
 
 	// Validate document contents against JSON schema

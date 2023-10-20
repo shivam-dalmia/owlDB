@@ -353,7 +353,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				dat, err := s.GetDatabase(path[0])
 				if err != nil {
 					errchan <- err
-					status <- false
+					status <- ""
 					continue currentCommand
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", dat.NumDocs()))
@@ -369,7 +369,7 @@ func NewDatabaseSystemAccessor(s *owlDB.System) databaseSystemAccessor {
 				col, err := s.FollowPathToCollection(path)
 				if err != nil {
 					errchan <- err
-					status <- false
+					status <- ""
 					continue currentCommand
 				}
 				name := HashStringToName(strings.Join(command.GetPath(), "") + fmt.Sprintf("%d", col.NumDocs()))
