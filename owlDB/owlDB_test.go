@@ -126,6 +126,46 @@ func TestGetDocumentInvalid(t *testing.T) {
 	}
 }
 
+// Tests that successfully gets document that exists
+func TestUpdateDocumentValid(t *testing.T) {
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
+	system.CreateDatabase("bozo database")
+
+	database, _ := system.GetDatabase("bozo database")
+	jsonContents := "{ }"
+	contents, err := json.Marshal(jsonContents)
+	if err != nil {
+		t.Error(err)
+	}
+
+	updated, err := database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
+	if err != nil {
+		t.Error(err)
+	}
+	if updated {
+		t.Error()
+	}
+
+	_, err = database.GetDocument("new doc")
+	if err != nil {
+		t.Error(err)
+	}
+
+	contents, err = json.Marshal("new contents")
+	if err != nil {
+		t.Error(err)
+	}
+
+	updated, err = database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
+	if err != nil {
+		t.Error(err)
+	}
+	if !updated {
+		t.Error()
+	}
+}
+
 // Tests that update errors due to not conforming to schema
 func TestInvalidUpdateDocument(t *testing.T) {
 	schema2, err := jsonSchema.NewSchema("./schemas/schema2.json")
@@ -149,4 +189,25 @@ func TestInvalidUpdateDocument(t *testing.T) {
 		t.Error(err)
 	}
 
+}
+
+// Tests that successfully deletes document from database
+func TestDeleteDocumentValid(t *testing.T) {
+	skipList := skiplist.New[string, *Database]()
+	system := NewSystem(skipList, schema, subscribeabledocument.DocumentFactoryFunc(subscribeabledocument.MakeDocument))
+	system.CreateDatabase("bozo database")
+
+	database, _ := system.GetDatabase("bozo database")
+	jsonContents := "{ }"
+	contents, err := json.Marshal(jsonContents)
+	if err != nil {
+		t.Error(err)
+	}
+
+	database.UpdateDocument("", "new doc", contents, "jusancruz", 0)
+
+	database.DeleteDocument("new doc")
+	if err != nil {
+		t.Error(err)
+	}
 }

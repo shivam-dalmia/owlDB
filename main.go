@@ -42,7 +42,7 @@ func main() {
 
 	port = *pFlag
 
-	// compiles schema
+	// Compiles schema
 	schema, err := jsonSchema.NewSchema(schemaFileName)
 	if err != nil {
 		slog.Error(err.Error())

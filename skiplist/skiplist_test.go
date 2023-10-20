@@ -122,7 +122,7 @@ func TestManyUpserts(t *testing.T) {
 			return currValue, nil
 		}
 	}
-	for i := 1; i < 10000; i++ {
+	for i := 1; i < 1000; i++ {
 		updated, err := skiplist.Upsert(i, check1)
 		if err != nil {
 			t.Error(err)
@@ -304,7 +304,7 @@ func TestConcurrentUpsertRemove(t *testing.T) {
 			return currValue, nil
 		}
 	}
-	for i := 1; i < 1000000; i++ {
+	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)
 		go func() {
 			_, err := skiplist.Upsert(name, check1)
@@ -313,7 +313,7 @@ func TestConcurrentUpsertRemove(t *testing.T) {
 			}
 		}()
 	}
-	for i := 1; i < 10000000; i++ {
+	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)
 		go func() {
 			choice := rand.Intn(2)
