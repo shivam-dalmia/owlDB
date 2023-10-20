@@ -110,6 +110,32 @@ func TestMultipleUpserts(t *testing.T) {
 
 }
 
+// Tests that Upsert works for a large amount of calls
+func TestManyUpserts(t *testing.T) {
+	skiplist := New[int, int]()
+	check1 := func(key int, currValue int, exists bool) (int, error) {
+		if exists {
+			return currValue, nil
+		} else {
+			return currValue, nil
+		}
+	}
+	for i := 1; i < 10000; i++ {
+		updated, err := skiplist.Upsert(i, check1)
+		if err != nil {
+			t.Error(err)
+		}
+		if updated {
+			t.Error()
+		}
+		_, exists := skiplist.Find(i)
+		if !exists {
+			t.Error("key not found")
+		}
+	}
+
+}
+
 // Tests that if replacement is not allowed then Upsert errors
 func TestUpsertReplaceNotAllowed(t *testing.T) {
 	skiplist := New[string, int]()
