@@ -33,7 +33,7 @@ type PathParser interface {
 }
 
 // The interface needed by anything that handles/sends server side events
-type sseContext interface {
+type sseContext struct {
 	http.ResponseWriter
 	http.Flusher
 	context.Context
@@ -67,6 +67,17 @@ func (d putDoc) GetUser() string {
 	return d.user
 }
 
+// the response structures for common json encoded reponses
+type docResp struct {
+	Path string            `json:"path"`
+	Doc  json.RawMessage   `json:"doc"`
+	Meta document.Metadata `json:"meta"`
+}
+
+type uriResp struct {
+	Uri string `json:"uri"`
+}
+
 // The interface bound needed for an injected authenticator
 type Authenticator interface {
 	AddUser(user string) string
@@ -90,6 +101,9 @@ func NewOwlDBRouter(parser PathParser, sa systemAccessor.SystemAccessor, a Authe
 	return
 }
 
+// A helper function for a JSON value that is known to marshal.
+// Used when building and then immediately marshaling strings or structs with
+// known marshalable fields
 func jsonMustMarshal(v any) []byte {
 	val, err := json.Marshal(v)
 	if err != nil {
@@ -181,9 +195,7 @@ func (o owlDBRouter) handleDatabase(w http.ResponseWriter, r *http.Request, path
 		}
 
 		// If the database is created we build the response
-		res := jsonMustMarshal(struct {
-			Uri string `json:"uri"`
-		}{Uri: r.URL.Path})
+		res := jsonMustMarshal(uriResp{Uri: r.URL.Path})
 
 		// send headers and response
 		w.Header().Add("Location", r.URL.Path)
@@ -242,11 +254,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		}
 		interval := systemAccessor.Interval{L: string(matches[1]), R: string(matches[2])}
 
-		c := &struct {
-			http.ResponseWriter
-			http.Flusher
-			context.Context
-		}{w, f, r.Context()}
+		c := &sseContext{w, f, r.Context()}
 		if subscribe {
 			subscribeHeaders(c)
 		}
@@ -263,18 +271,10 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		}
 
 		// If the get is successful we build the response
-		rets := make([]struct {
-			Path string            `json:"path"`
-			Doc  json.RawMessage   `json:"doc"`
-			Meta document.Metadata `json:"meta"`
-		}, 0)
+		rets := make([]docResp, 0)
 
 		for _, d := range docs {
-			rets = append(rets, struct {
-				Path string            `json:"path"`
-				Doc  json.RawMessage   `json:"doc"`
-				Meta document.Metadata `json:"meta"`
-			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
+			rets = append(rets, docResp{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
 		ret := jsonMustMarshal(rets)
@@ -303,9 +303,7 @@ func (o owlDBRouter) handleDatabaseSlash(w http.ResponseWriter, r *http.Request,
 		}
 
 		// if the creation/replacement succeeded, build the response
-		ret := jsonMustMarshal(struct {
-			Uri string `json:"uri"`
-		}{Uri: r.URL.Path + name})
+		ret := jsonMustMarshal(uriResp{Uri: r.URL.Path + name})
 
 		// send the response (setting the correct headers)
 		w.WriteHeader(http.StatusCreated)
@@ -353,11 +351,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		}
 		interval := systemAccessor.Interval{L: string(matches[1]), R: string(matches[2])}
 
-		c := &struct {
-			http.ResponseWriter
-			http.Flusher
-			context.Context
-		}{w, f, r.Context()}
+		c := &sseContext{w, f, r.Context()}
 		if subscribe {
 			subscribeHeaders(c)
 		}
@@ -373,18 +367,10 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		}
 
 		// If the get is successful we build the response
-		rets := make([]struct {
-			Path string            `json:"path"`
-			Doc  json.RawMessage   `json:"doc"`
-			Meta document.Metadata `json:"meta"`
-		}, 0)
+		rets := make([]docResp, 0)
 
 		for _, d := range docs {
-			rets = append(rets, struct {
-				Path string            `json:"path"`
-				Doc  json.RawMessage   `json:"doc"`
-				Meta document.Metadata `json:"meta"`
-			}{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
+			rets = append(rets, docResp{d.GetRelativePath(), d.GetContents(), d.GetMeta()})
 		}
 
 		ret := jsonMustMarshal(rets)
@@ -412,9 +398,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		}
 
 		// if the creation/replacement succeeded, build the response
-		ret, err := json.Marshal(struct {
-			Uri string `json:"uri"`
-		}{Uri: r.URL.Path + name})
+		ret, err := json.Marshal(uriResp{Uri: r.URL.Path + name})
 		if err != nil {
 			slog.Warn(err.Error())
 			w.WriteHeader(http.StatusBadRequest)
@@ -434,9 +418,7 @@ func (o owlDBRouter) handleCollectionSlash(w http.ResponseWriter, r *http.Reques
 		}
 
 		// If the database is created we build the response
-		res := jsonMustMarshal(struct {
-			Uri string `json:"uri"`
-		}{Uri: r.URL.Path[:len(r.URL.Path)-1]})
+		res := jsonMustMarshal(uriResp{Uri: r.URL.Path[:len(r.URL.Path)-1]})
 
 		// send headers and response
 		w.Header().Add("Location", r.URL.Path[:len(r.URL.Path)-1])
@@ -484,11 +466,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 			}
 		}
 
-		c := &struct {
-			http.ResponseWriter
-			http.Flusher
-			context.Context
-		}{w, f, r.Context()}
+		c := &sseContext{w, f, r.Context()}
 		if subscribe {
 			subscribeHeaders(c)
 		}
@@ -504,11 +482,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 			break
 		}
 		// if the get succeeded we build the response
-		ret := jsonMustMarshal(struct {
-			Path string            `json:"path"`
-			Doc  json.RawMessage   `json:"doc"`
-			Meta document.Metadata `json:"meta"`
-		}{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
+		ret := jsonMustMarshal(docResp{doc.GetRelativePath(), doc.GetContents(), doc.GetMeta()})
 
 		// Send the response
 		w.WriteHeader(http.StatusOK)
@@ -548,9 +522,7 @@ func (o owlDBRouter) handleDocument(w http.ResponseWriter, r *http.Request, path
 		}
 
 		// if the creation/replacement succeeded, build the response
-		ret := jsonMustMarshal(struct {
-			Uri string `json:"uri"`
-		}{Uri: r.URL.Path})
+		ret := jsonMustMarshal(uriResp{Uri: r.URL.Path})
 
 		// send the response (setting the correct headers)
 		if previouslyThere {
@@ -724,7 +696,7 @@ func options(w http.ResponseWriter, r *http.Request) {
 }
 
 // A standard slate of headers that must preflight server side events
-func subscribeHeaders(c sseContext) {
+func subscribeHeaders(c *sseContext) {
 	c.Header().Set("Content-Type", "text/event-stream")
 	c.Header().Set("Cache-Control", "no-cache")
 	c.Header().Set("Connection", "keep-alive")
@@ -736,7 +708,7 @@ func subscribeHeaders(c sseContext) {
 
 // a standard function to keep a handler from returning and invalidating its
 // readers and writers until the keep-alive connection is killed
-func keepSubscriptionAlive(c sseContext) {
+func keepSubscriptionAlive(c *sseContext) {
 	for {
 		select {
 		case <-c.Done():

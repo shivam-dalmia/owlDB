@@ -43,9 +43,14 @@ func (s *System) CreateDatabase(name string) error {
 
 // Deletes a top-level database from the system
 func (s *System) DeleteDatabase(name string) error {
-	_, waspresent := s.databases.Remove(name)
+
+	dat, waspresent := s.databases.Remove(name)
 	if !waspresent {
 		return fmt.Errorf("unable to remove database, %s not found", name)
+	}
+	results, _ := dat.documents.Query(context.Background(), "", "")
+	for _, pair := range results {
+		pair.Value.Delete()
 	}
 	return nil
 }
@@ -134,7 +139,7 @@ func (d *Database) DeleteDocument(name string) error {
 	if !waspresent {
 		return fmt.Errorf("unable to remove document, %s not found", name)
 	}
-	if contains[string](paths, doc.GetRelativePath()) {
+	if _, ok := paths[doc.GetRelativePath()]; ok {
 		d.subscriber.SseSend("delete", []byte("\""+doc.GetRelativePath()+"\""))
 	}
 	doc.Delete()
@@ -178,15 +183,15 @@ func (d *Database) GetAllDocumentsInInterval(interval systemAccessor.Interval) (
 }
 
 // Retrieves all the documents of the database
-func (d *Database) GetAllPathsInSubInterval() ([]string, error) {
+func (d *Database) GetAllPathsInSubInterval() (map[string]struct{}, error) {
 	docsWithNames, err := d.documents.Query(context.Background(), d.subscriberInterval.L, d.subscriberInterval.R)
 	if err != nil {
 		return nil, err
 	}
 
-	var docs []string
+	var docs map[string]struct{} = make(map[string]struct{})
 	for doc := range docsWithNames {
-		docs = append(docs, docsWithNames[doc].Value.GetRelativePath())
+		docs[docsWithNames[doc].Value.GetRelativePath()] = struct{}{}
 	}
 	return docs, nil
 }
