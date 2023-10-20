@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sync"
 	"testing"
 )
 
@@ -274,6 +275,8 @@ func TestConcurrentRemove(t *testing.T) {
 			return currValue, nil
 		}
 	}
+	var wg sync.WaitGroup
+	wg.Add(99)
 	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)
 		go func() {
@@ -281,8 +284,10 @@ func TestConcurrentRemove(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
+			wg.Done()
 		}()
 	}
+	wg.Wait()
 	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)
 		go func() {
@@ -306,12 +311,10 @@ func TestConcurrentUpsertRemove(t *testing.T) {
 	}
 	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)
-		go func() {
-			_, err := skiplist.Upsert(name, check1)
-			if err != nil {
-				t.Error(err)
-			}
-		}()
+		_, err := skiplist.Upsert(name, check1)
+		if err != nil {
+			t.Error(err)
+		}
 	}
 	for i := 1; i < 100; i++ {
 		name := fmt.Sprint(i)

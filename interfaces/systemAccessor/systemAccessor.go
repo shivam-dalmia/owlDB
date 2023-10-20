@@ -38,7 +38,6 @@ type PatchCommand interface {
 	GetOp() PATCHoperations
 	GetJsonPointer() string
 	GetValue() json.RawMessage
-
 }
 type PatchDocumentCommand interface {
 	GetPather
