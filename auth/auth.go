@@ -1,4 +1,4 @@
-// this package defines an authenticator which acts as:
+// This package defines an authenticator which acts as...
 //   - a key value store mapping authentication tokens to users
 //   - a token generator for new users
 //   - a token checker to check presence/validity of tokens
