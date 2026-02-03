@@ -22,3 +22,7 @@ go.work
 
 # Mac
 .DS_Store
+
+# Built binary
+owldb
+owldb-p1group11
